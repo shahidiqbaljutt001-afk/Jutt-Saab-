@@ -514,6 +514,96 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       const state = await buildAutoGameState(env, autoBet.gameId, user.id);
       return jsonResponse({ state, bet, user: await mapUserProfileAsync(env, user) });
     }
+
+    if (pathname === '/api/fruit-wheel/state' && request.method === 'GET') {
+      const res = await handleAdminAndGamesRoutes(request, env, pathname);
+      const data = res && res.ok ? ((await res.json()) as Record<string, unknown>) : {};
+      const st = (data.settings && typeof data.settings === 'object' ? data.settings : {}) as Record<string, unknown>;
+      return jsonResponse({
+        ...data,
+        settings: {
+          enabled: true,
+          minBet: Number(st.minBet ?? 1000),
+          maxBet: Number(st.maxBet ?? 100_000_000),
+          watermelonMultiplier: Number(st.watermelonMultiplier ?? 2),
+          sevenMultiplier: Number(st.sevenMultiplier ?? 8),
+          plumMultiplier: Number(st.plumMultiplier ?? 2),
+          watermelonWeight: Number(st.watermelonWeight ?? 42),
+          plumWeight: Number(st.plumWeight ?? 42),
+          sevenWeight: Number(st.sevenWeight ?? 16),
+        },
+        history: Array.isArray(data.history) ? data.history : [],
+        myHistory: Array.isArray(data.myHistory) ? data.myHistory : [],
+        bigWinners: Array.isArray(data.bigWinners) ? data.bigWinners : [],
+        lastBet: data.lastBet ?? null,
+      });
+    }
+    if (pathname === '/api/jackpot-slot/state' && request.method === 'GET') {
+      const res = await handleAdminAndGamesRoutes(request, env, pathname);
+      const data = res && res.ok ? ((await res.json()) as Record<string, unknown>) : {};
+      const st = (data.settings && typeof data.settings === 'object' ? data.settings : {}) as Record<string, unknown>;
+      return jsonResponse({
+        ...data,
+        settings: {
+          enabled: true,
+          minBet: Number(st.minBet ?? 1000),
+          maxBet: Number(st.maxBet ?? 100_000_000),
+        },
+        history: Array.isArray(data.history) ? data.history : [],
+        myHistory: Array.isArray(data.myHistory) ? data.myHistory : [],
+        todayWin: Number(data.todayWin || 0),
+        nextRoundNumber: Number(data.nextRoundNumber || 1),
+      });
+    }
+    if (pathname === '/api/control/fruit-wheel' && request.method === 'GET') {
+      const res = await handleAdminAndGamesRoutes(request, env, pathname);
+      if (res && res.ok) {
+        const data = (await res.json()) as Record<string, unknown>;
+        const st = (data.settings && typeof data.settings === 'object' ? data.settings : {}) as Record<string, unknown>;
+        const fs = (data.stats && typeof data.stats === 'object' ? data.stats : {}) as Record<string, unknown>;
+        return jsonResponse({
+          ...data,
+          settings: { enabled: true, minBet: 1000, maxBet: 100_000_000, ...st },
+          stats: {
+            totalSpins: Number(fs.totalSpins || 0),
+            totalWagered: Number(fs.totalWagered || 0),
+            totalPaidOut: Number(fs.totalPaidOut || 0),
+          },
+          bets: Array.isArray(data.bets) ? data.bets : [],
+        });
+      }
+      if (res) return res;
+    }
+    if (pathname === '/api/control/ledger' && request.method === 'GET') {
+      const res = await handleAdminAndGamesRoutes(request, env, pathname);
+      if (res && res.ok) {
+        const data = (await res.json()) as Record<string, unknown>;
+        const since24h = new Date(Date.now() - 86_400_000).toISOString();
+        const txAgg = await env.DB.prepare(
+          `SELECT
+            COALESCE(SUM(CASE WHEN amount > 0 THEN amount ELSE 0 END), 0) as minted24h,
+            COALESCE(SUM(CASE WHEN amount < 0 THEN -amount ELSE 0 END), 0) as deducted24h
+           FROM coin_transactions WHERE created_at >= ?`
+        ).bind(since24h).first<{ minted24h: number; deducted24h: number }>().catch(() => ({ minted24h: 0, deducted24h: 0 }));
+        return jsonResponse({
+          ledger: Array.isArray(data.ledger) ? data.ledger : [],
+          quota: {
+            unlimited: true,
+            usesOwnBalance: false,
+            maxPerTransfer: 99_999_999,
+            dailyLimit: 99_999_999,
+            used24h: 0,
+            remaining24h: 99_999_999,
+          },
+          stats24h: {
+            minted24h: Number(txAgg?.minted24h || 0),
+            deducted24h: Number(txAgg?.deducted24h || 0),
+          },
+        });
+      }
+      if (res) return res;
+    }
+
     const autoState = matchPath(pathname, '/api/autogames/:gameId/state') || matchPath(pathname, '/api/autogames/:gameId');
     if (autoState && request.method === 'GET') {
       const viewer = await resolveAuthUser(request, env);
@@ -582,6 +672,58 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       if (res) return res;
     }
 
+    if (pathname === '/api/families' && request.method === 'GET') {
+      const res = await handleSocialRoutes(request, env, pathname);
+      if (res && res.ok) {
+        const data = (await res.json()) as Record<string, unknown>;
+        const myFamId = data.myFamilyId ? String(data.myFamilyId) : null;
+        const list = Array.isArray(data.families) ? (data.families as Array<Record<string, unknown>>) : [];
+        const families = list.map((f, idx) => ({
+          ...f,
+          rank: Number(f.rank ?? idx + 1),
+          ownerName: String(f.ownerName || 'Leader'),
+          memberCount: Number(f.memberCount || 1),
+          totalCoins: Number(f.totalCoins || 0),
+          giftCoins: Number(f.giftCoins ?? f.totalCoins ?? 0),
+          isMember: Boolean(myFamId && String(f.id) === myFamId),
+        }));
+        return jsonResponse({ ...data, families });
+      }
+      if (res) return res;
+    }
+    const famMembersMatch = matchPath(pathname, '/api/families/:id/members');
+    if (famMembersMatch && request.method === 'GET') {
+      const res = await handleSocialRoutes(request, env, pathname);
+      if (res && res.ok) {
+        const data = (await res.json()) as Record<string, unknown>;
+        const fam = (data.family && typeof data.family === 'object' ? data.family : null) as Record<string, unknown> | null;
+        const members = Array.isArray(data.members)
+          ? (data.members as Array<Record<string, unknown>>).map((m) => ({
+              ...m,
+              coins: Number(m.coins || 0),
+              giftCoins: Number(m.giftCoins ?? m.coins ?? 0),
+              giftCount: Number(m.giftCount || 0),
+            }))
+          : [];
+        return jsonResponse({
+          ...data,
+          family: fam
+            ? {
+                ...fam,
+                ownerId: fam.ownerId ?? fam.owner_id,
+                ownerName: fam.ownerName ?? fam.owner_name ?? 'Leader',
+                memberCount: Number(fam.memberCount ?? members.length ?? 1),
+                giftCoins: Number(fam.giftCoins ?? fam.totalCoins ?? 0),
+                totalCoins: Number(fam.totalCoins ?? 0),
+                createdAt: fam.createdAt ?? fam.created_at,
+              }
+            : null,
+          members,
+        });
+      }
+      if (res) return res;
+    }
+
     if (pathname === '/api/families' && request.method === 'POST') {
       const authRes = await requireAuth(request, env);
       if ('response' in authRes) return authRes.response;
@@ -599,6 +741,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         ownerName: user.display_name,
         memberCount: 1,
         totalCoins: 0,
+        giftCoins: 0,
         createdAt: now,
       };
       try {
