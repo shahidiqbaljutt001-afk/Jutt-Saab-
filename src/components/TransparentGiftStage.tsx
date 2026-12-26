@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { GiftItem, GiftOverlayStyle } from '../shared/types';
 import { getGiftFallbackThumbnail, resolveGiftIconUrl } from '../shared/r2Media';
 
@@ -97,10 +97,16 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
   activeGift,
   trayOpen,
 }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
   const style = useMemo(
     () => (activeGift ? inferOverlayStyle(activeGift.gift) : 'float_cute'),
     [activeGift]
   );
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [activeGift?.seq, activeGift?.gift?.id]);
 
   if (!activeGift) return null;
 
@@ -110,7 +116,8 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
       (gift.videoUrl && gift.videoUrl.trim() !== '' && gift.mediaType === 'image')
   );
   const iconUrl = hasImage ? resolveGiftIconUrl(gift) : '';
-  const isTransparentCutout = hasImage && isCutoutTransparentAsset(iconUrl);
+  const showImg = hasImage && !imgFailed;
+  const isTransparentCutout = showImg && isCutoutTransparentAsset(iconUrl);
   const glowColor = ACCENT_GLOW[gift.accent] || ACCENT_GLOW.rose;
 
   const isGrand = style === 'rose_rain' || style === 'bouquet_love' || style === 'carousel';
@@ -120,7 +127,6 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
   const showRings = style === 'voice_mic' || style === 'heart_dome';
   const showLoveText = style === 'bouquet_love';
 
-  // Position sits visibly above the gift tray when open, and lower-middle over the open voice room when closed
   const verticalClass = trayOpen
     ? 'bottom-[38%] sm:bottom-[40%]'
     : isGrand
@@ -159,7 +165,6 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
       className="pointer-events-none fixed inset-0 z-[52] overflow-hidden select-none"
       aria-hidden="true"
     >
-      {/* Falling Rose Petal Rain across the transparent live room (for bouquets) */}
       {showPetals && (
         <div className="absolute inset-0 overflow-hidden">
           {PETAL_SEEDS.map((p, idx) => (
@@ -181,7 +186,6 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
         </div>
       )}
 
-      {/* Soft Pink Floral Glow Mist along the very bottom rim for rose shower */}
       {style === 'rose_rain' && (
         <div
           className="animate-gift-mist absolute inset-x-0 bottom-0 h-32 sm:h-40"
@@ -192,9 +196,7 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
         />
       )}
 
-      {/* Main Centered Transparent Floating Gift Anchor */}
       <div className={`fixed left-1/2 -translate-x-1/2 ${verticalClass} flex flex-col items-center`}>
-        {/* Soft Ambient Luminous Halo (NO card/box/rectangle — pure feather light) */}
         <div
           className="animate-gift-halo absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full blur-2xl"
           style={{
@@ -204,7 +206,6 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
           }}
         />
 
-        {/* Expanding Neon Pulse Rings (for Voice Mic & Love Dome) */}
         {showRings && (
           <>
             <span
@@ -227,7 +228,6 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
           </>
         )}
 
-        {/* Floating "I LOVE YOU" Glowing Text Banner (just like the video bouquet!) */}
         {showLoveText && (
           <div className="animate-gift-love-text relative z-20 -mb-2 sm:-mb-3 font-display text-2xl sm:text-3xl font-extrabold tracking-[0.18em] text-[#FFF1F2] whitespace-nowrap"
             style={{
@@ -239,9 +239,8 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
           </div>
         )}
 
-        {/* Artwork Container — 100% Transparent Background */}
         <div className={`relative z-10 flex items-center justify-center ${stageAnimClass}`}>
-          {hasImage ? (
+          {showImg ? (
             <img
               src={iconUrl}
               alt={gift.name}
@@ -252,7 +251,7 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
                   target.dataset.tried = 'true';
                   target.src = fallback;
                 } else {
-                  target.style.display = 'none';
+                  setImgFailed(true);
                 }
               }}
               className={`${artSizeClass} aspect-auto object-contain select-none`}
@@ -282,7 +281,6 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
             </span>
           )}
 
-          {/* Crisp Combo Pop Badge floating right beside the gift */}
           {combo > 1 && (
             <span
               className="animate-gift-combo absolute -right-4 sm:-right-8 top-1/4 font-display italic font-black text-3xl sm:text-4xl text-[#FDE047] font-mono-num"
@@ -295,7 +293,6 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
             </span>
           )}
 
-          {/* Floating Hearts Fountain */}
           {showHearts && (
             <div className="pointer-events-none absolute inset-0 overflow-visible">
               {HEART_STREAMS.slice(0, style === 'finger_heart' ? 7 : 4).map((h, i) => (
@@ -316,7 +313,6 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
             </div>
           )}
 
-          {/* Musical Notes Burst (Voice Mic card) */}
           {showNotes && (
             <div className="pointer-events-none absolute inset-0 overflow-visible">
               {NOTE_STREAMS.map((n, i) => (
@@ -337,7 +333,6 @@ export const TransparentGiftStage: React.FC<TransparentGiftStageProps> = ({
             </div>
           )}
 
-          {/* Twinkling Star Sparkles floating around the gift */}
           <div className="pointer-events-none absolute -inset-8 overflow-visible">
             {SPARKLE_SEEDS.map((s, idx) => (
               <span
