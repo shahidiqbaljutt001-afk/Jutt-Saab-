@@ -8,13 +8,33 @@ interface PeerEntry {
   remoteStream: MediaStream;
   makingOffer: boolean;
   isSeated: boolean;
+  hasLocalTrack: boolean;
+  remoteDescSet: boolean;
+  pendingIce: RTCIceCandidateInit[];
 }
 
 const RTC_CONFIG: RTCConfiguration = {
   iceServers: [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    {
+      urls: 'turn:openrelay.metered.ca:80',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
+    {
+      urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+      username: 'openrelayproject',
+      credential: 'openrelayproject',
+    },
   ],
+  iceCandidatePoolSize: 4,
 };
 
 export class VoiceEngine {
@@ -94,7 +114,6 @@ export class VoiceEngine {
       }
     }
 
-    // Brief pause for mobile OS audio focus release (Android PWA / WebView), then final clean retry
     await new Promise((r) => window.setTimeout(r, 250));
     try {
       return await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
@@ -110,7 +129,6 @@ export class VoiceEngine {
     }
 
     try {
-      // Discard dead/ended tracks (common when Android phone sleeps or switches apps)
       if (this.localStream && !this.hasMicrophone()) {
         this.localStream.getTracks().forEach((t) => t.stop());
         this.localStream = null;
@@ -225,7 +243,6 @@ export class VoiceEngine {
           this.onSpeakingChange(false, 0);
         }
 
-        // Check remote peers' speaking levels locally too
         for (const [uid, rem] of this.remoteAnalysers.entries()) {
           const rbuf = new Uint8Array(rem.analyser.frequencyBinCount);
           rem.analyser.getByteFrequencyData(rbuf);
@@ -240,17 +257,19 @@ export class VoiceEngine {
 
   public syncPeers(members: RoomMember[], myUserId: string, mySeated: boolean) {
     const activeIds = new Set<string>();
+    const shouldHaveLocalTrack = Boolean(mySeated && this.localStream && this.hasMicrophone());
 
     for (const member of members) {
       if (member.userId === myUserId) continue;
       const peerSeated = member.seatIndex !== null;
-      // Connect if at least one of us is on a mic seat so listeners hear speakers and speakers hear speakers
       if (!mySeated && !peerSeated) continue;
 
       activeIds.add(member.userId);
       const existing = this.peers.get(member.userId);
       if (!existing) {
-        this.createPeer(member.userId, myUserId, mySeated, peerSeated, true);
+        this.createPeer(member.userId, myUserId, mySeated, peerSeated, true, false);
+      } else if (shouldHaveLocalTrack && !existing.hasLocalTrack) {
+        this.resetPeerConnection(member.userId, myUserId, mySeated, peerSeated);
       }
     }
 
@@ -264,7 +283,7 @@ export class VoiceEngine {
   public resetPeerConnection(peerId: string, myUserId: string, mySeated: boolean, peerSeated: boolean) {
     this.closePeer(peerId);
     if (mySeated || peerSeated) {
-      this.createPeer(peerId, myUserId, mySeated, peerSeated, true);
+      this.createPeer(peerId, myUserId, mySeated, peerSeated, true, true);
     }
   }
 
@@ -272,7 +291,12 @@ export class VoiceEngine {
     for (const peerId of Array.from(this.peers.keys())) {
       this.closePeer(peerId);
     }
-    this.syncPeers(members, myUserId, mySeated);
+    for (const member of members) {
+      if (member.userId === myUserId) continue;
+      const peerSeated = member.seatIndex !== null;
+      if (!mySeated && !peerSeated) continue;
+      this.createPeer(member.userId, myUserId, mySeated, peerSeated, true, true);
+    }
   }
 
   private createPeer(
@@ -280,16 +304,28 @@ export class VoiceEngine {
     myUserId: string,
     mySeated: boolean,
     peerSeated: boolean,
-    initiateIfPolite: boolean
-  ) {
+    initiateIfPolite: boolean,
+    requestRenegotiate = false
+  ): PeerEntry {
     const pc = new RTCPeerConnection(RTC_CONFIG);
     const remoteStream = new MediaStream();
     const audioEl = document.createElement('audio');
     audioEl.autoplay = true;
+    audioEl.muted = false;
     audioEl.setAttribute('playsinline', 'true');
     audioEl.volume = this.speakerVolume;
     audioEl.srcObject = remoteStream;
     document.body.appendChild(audioEl);
+
+    let hasLocalTrack = false;
+    if (mySeated && this.localStream && this.hasMicrophone()) {
+      for (const track of this.localStream.getAudioTracks()) {
+        pc.addTrack(track, this.localStream);
+        hasLocalTrack = true;
+      }
+    } else {
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+    }
 
     const entry: PeerEntry = {
       pc,
@@ -297,16 +333,11 @@ export class VoiceEngine {
       remoteStream,
       makingOffer: false,
       isSeated: peerSeated,
+      hasLocalTrack,
+      remoteDescSet: false,
+      pendingIce: [],
     };
     this.peers.set(peerId, entry);
-
-    if (mySeated && this.localStream) {
-      for (const track of this.localStream.getAudioTracks()) {
-        pc.addTrack(track, this.localStream);
-      }
-    } else {
-      pc.addTransceiver('audio', { direction: 'recvonly' });
-    }
 
     pc.onicecandidate = (ev) => {
       if (ev.candidate) {
@@ -320,8 +351,12 @@ export class VoiceEngine {
 
     pc.ontrack = (ev) => {
       if (ev.streams[0]) {
-        ev.streams[0].getTracks().forEach((t) => remoteStream.addTrack(t));
-      } else {
+        ev.streams[0].getTracks().forEach((t) => {
+          if (!remoteStream.getTracks().some((x) => x.id === t.id)) {
+            remoteStream.addTrack(t);
+          }
+        });
+      } else if (!remoteStream.getTracks().some((x) => x.id === ev.track.id)) {
         remoteStream.addTrack(ev.track);
       }
       audioEl.play().catch(() => {});
@@ -346,9 +381,18 @@ export class VoiceEngine {
     };
 
     const isInitiator = myUserId.localeCompare(peerId) < 0;
-    if (initiateIfPolite && isInitiator) {
-      this.sendOffer(peerId, entry);
+    if (initiateIfPolite) {
+      if (isInitiator) {
+        void this.sendOffer(peerId, entry);
+      } else if (requestRenegotiate) {
+        this.sendSignal({
+          type: 'rtc:renegotiate',
+          targetUserId: peerId,
+        });
+      }
     }
+
+    return entry;
   }
 
   private async sendOffer(peerId: string, entry: PeerEntry) {
@@ -368,16 +412,49 @@ export class VoiceEngine {
     }
   }
 
+  private async flushPendingIce(entry: PeerEntry) {
+    while (entry.pendingIce.length > 0) {
+      const cand = entry.pendingIce.shift();
+      if (!cand) continue;
+      try {
+        await entry.pc.addIceCandidate(new RTCIceCandidate(cand));
+      } catch {
+        // ignore stale candidate
+      }
+    }
+  }
+
   public async handleOffer(fromUserId: string, sdp: RTCSessionDescriptionInit, myUserId: string, mySeated: boolean) {
     let entry = this.peers.get(fromUserId);
     if (!entry) {
-      this.createPeer(fromUserId, myUserId, mySeated, true, false);
-      entry = this.peers.get(fromUserId);
+      entry = this.createPeer(fromUserId, myUserId, mySeated, true, false, false);
     }
-    if (!entry) return;
 
     try {
+      if (entry.pc.signalingState !== 'stable') {
+        const polite = myUserId.localeCompare(fromUserId) > 0;
+        if (!polite) return;
+        await entry.pc.setLocalDescription({ type: 'rollback' });
+      }
+
+      if (mySeated && this.localStream && this.hasMicrophone() && !entry.hasLocalTrack) {
+        const track = this.localStream.getAudioTracks()[0];
+        if (track) {
+          const audioTransceiver = entry.pc.getTransceivers().find((t) => t.receiver.track?.kind === 'audio');
+          if (audioTransceiver) {
+            audioTransceiver.direction = 'sendrecv';
+            await audioTransceiver.sender.replaceTrack(track);
+          } else {
+            entry.pc.addTrack(track, this.localStream);
+          }
+          entry.hasLocalTrack = true;
+        }
+      }
+
       await entry.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      entry.remoteDescSet = true;
+      await this.flushPendingIce(entry);
+
       const answer = await entry.pc.createAnswer();
       await entry.pc.setLocalDescription(answer);
       this.sendSignal({
@@ -392,9 +469,11 @@ export class VoiceEngine {
 
   public async handleAnswer(fromUserId: string, sdp: RTCSessionDescriptionInit) {
     const entry = this.peers.get(fromUserId);
-    if (!entry) return;
+    if (!entry || entry.pc.signalingState !== 'have-local-offer') return;
     try {
       await entry.pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      entry.remoteDescSet = true;
+      await this.flushPendingIce(entry);
     } catch {
       // ignore
     }
@@ -403,6 +482,10 @@ export class VoiceEngine {
   public async handleIce(fromUserId: string, candidate: RTCIceCandidateInit) {
     const entry = this.peers.get(fromUserId);
     if (!entry) return;
+    if (!entry.remoteDescSet || !entry.pc.remoteDescription) {
+      entry.pendingIce.push(candidate);
+      return;
+    }
     try {
       await entry.pc.addIceCandidate(new RTCIceCandidate(candidate));
     } catch {
