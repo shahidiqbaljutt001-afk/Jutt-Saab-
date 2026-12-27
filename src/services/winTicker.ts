@@ -18,8 +18,6 @@ type WinBannerListener = (event: WinBannerEvent) => void;
 
 const listeners = new Set<WinBannerListener>();
 const seenEventTimestamps = new Map<string, number>();
-const recentWinners: WinBannerEvent[] = [];
-const MAX_RECENT_WINNERS = 10;
 const DEDUPE_TTL_MS = 15_000;
 
 function cleanupSeen(now: number) {
@@ -31,7 +29,7 @@ function cleanupSeen(now: number) {
 }
 
 export function getRecentWinBanners(): WinBannerEvent[] {
-  return recentWinners.slice();
+  return [];
 }
 
 export function emitWinBanner(event: WinBannerEvent): void {
@@ -43,10 +41,6 @@ export function emitWinBanner(event: WinBannerEvent): void {
   }
   if (event.id) {
     seenEventTimestamps.set(event.id, now);
-  }
-  recentWinners.unshift(event);
-  if (recentWinners.length > MAX_RECENT_WINNERS) {
-    recentWinners.length = MAX_RECENT_WINNERS;
   }
   for (const listener of listeners) {
     listener(event);
