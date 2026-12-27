@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { exchangeCoinsApi } from '../services/api';
 import {
+  DEFAULT_COIN_EXCHANGE_SETTINGS,
   calculateExchangeReceiveAmount,
   type CoinExchangeRecord,
   type CoinExchangeSettings,
@@ -61,8 +62,34 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
   const submitLockRef = useRef(false);
   const pendingKeyRef = useRef<string | null>(null);
 
-  const ownCoins = Math.max(0, Math.floor(user.coins ?? 0));
-  const exchangeCoins = Math.max(0, Math.floor(user.exchangeCoins ?? 0));
+  const safeSettings: CoinExchangeSettings = {
+    ...DEFAULT_COIN_EXCHANGE_SETTINGS,
+    ...(exchangeSettings || {}),
+    enabled:
+      typeof exchangeSettings?.enabled === 'boolean'
+        ? exchangeSettings.enabled
+        : DEFAULT_COIN_EXCHANGE_SETTINGS.enabled,
+    rateFromCoins:
+      typeof exchangeSettings?.rateFromCoins === 'number' &&
+      Number.isFinite(exchangeSettings.rateFromCoins)
+        ? exchangeSettings.rateFromCoins
+        : DEFAULT_COIN_EXCHANGE_SETTINGS.rateFromCoins,
+    rateToExchangeCoins:
+      typeof exchangeSettings?.rateToExchangeCoins === 'number' &&
+      Number.isFinite(exchangeSettings.rateToExchangeCoins)
+        ? exchangeSettings.rateToExchangeCoins
+        : DEFAULT_COIN_EXCHANGE_SETTINGS.rateToExchangeCoins,
+    minExchangeAmount:
+      typeof exchangeSettings?.minExchangeAmount === 'number' &&
+      Number.isFinite(exchangeSettings.minExchangeAmount)
+        ? exchangeSettings.minExchangeAmount
+        : DEFAULT_COIN_EXCHANGE_SETTINGS.minExchangeAmount,
+  };
+
+  const safeHistory = Array.isArray(exchangeHistory) ? exchangeHistory : [];
+
+  const ownCoins = Math.max(0, Math.floor(Number(user?.coins ?? 0) || 0));
+  const exchangeCoins = Math.max(0, Math.floor(Number(user?.exchangeCoins ?? 0) || 0));
 
   const parsedAmount = useMemo(() => {
     const digits = amountInput.replace(/[^0-9]/g, '');
@@ -72,19 +99,20 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
   }, [amountInput]);
 
   const calculatedReceive = useMemo(
-    () => calculateExchangeReceiveAmount(
-      parsedAmount,
-      exchangeSettings.rateFromCoins,
-      exchangeSettings.rateToExchangeCoins
-    ),
-    [parsedAmount, exchangeSettings.rateFromCoins, exchangeSettings.rateToExchangeCoins]
+    () =>
+      calculateExchangeReceiveAmount(
+        parsedAmount,
+        safeSettings.rateFromCoins,
+        safeSettings.rateToExchangeCoins
+      ),
+    [parsedAmount, safeSettings.rateFromCoins, safeSettings.rateToExchangeCoins]
   );
 
   const validationError = useMemo(() => {
-    if (!exchangeSettings.enabled) return 'Coin exchange is currently paused by the Admin.';
+    if (!safeSettings.enabled) return 'Coin exchange is currently paused by the Admin.';
     if (parsedAmount <= 0) return 'Enter the amount of Exchange Coins to exchange.';
-    if (parsedAmount < exchangeSettings.minExchangeAmount) {
-      return `Minimum exchange is ${exchangeSettings.minExchangeAmount.toLocaleString()} Exchange Coins.`;
+    if (parsedAmount < safeSettings.minExchangeAmount) {
+      return `Minimum exchange is ${safeSettings.minExchangeAmount.toLocaleString()} Exchange Coins.`;
     }
     if (parsedAmount > exchangeCoins) {
       return `Insufficient Exchange Coins (Available: ${exchangeCoins.toLocaleString()}).`;
@@ -93,7 +121,7 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
       return 'Amount is too small to yield at least 1 My Own Coin at the current exchange rate.';
     }
     return null;
-  }, [exchangeSettings, parsedAmount, exchangeCoins, calculatedReceive]);
+  }, [safeSettings, parsedAmount, exchangeCoins, calculatedReceive]);
 
   const handleAmountChange = (val: string) => {
     const cleaned = val.replace(/[^0-9]/g, '').slice(0, 12);
@@ -123,8 +151,10 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
       if (res.duplicate) {
         onNotify('This exchange transaction was already processed safely.');
       } else {
+        const srcAmt = Number(res?.record?.sourceAmount ?? parsedAmount);
+        const recAmt = Number(res?.record?.receivedAmount ?? calculatedReceive);
         onNotify(
-          `Exchanged ${res.record.sourceAmount.toLocaleString()} Exchange Coins → +${res.record.receivedAmount.toLocaleString()} My Own Coins!`
+          `Exchanged ${srcAmt.toLocaleString()} Exchange Coins → +${recAmt.toLocaleString()} My Own Coins!`
         );
       }
     } catch (err) {
@@ -178,7 +208,7 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
             </div>
           </div>
           <p className="mt-3 text-xs text-[#B6D2CA]">
-            100% of gift coins received from gifters land in Exchange Coins directly (not My Own Account). Exchange them at the active rate ({Math.round((exchangeSettings.rateToExchangeCoins / Math.max(1, exchangeSettings.rateFromCoins)) * 100)}%).
+            100% of gift coins received from gifters land in Exchange Coins directly (not My Own Account). Exchange them at the active rate ({Math.round((safeSettings.rateToExchangeCoins / Math.max(1, safeSettings.rateFromCoins)) * 100)}%).
           </p>
         </div>
       </div>
@@ -197,17 +227,17 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
                 Coin Exchange
               </h2>
               <p className="text-xs text-[#A89EC0]">
-                Convert Exchange Coins into My Own Coins (e.g. 1,000,000 → {calculateExchangeReceiveAmount(1_000_000, exchangeSettings.rateFromCoins, exchangeSettings.rateToExchangeCoins).toLocaleString()}, 100,000 → {calculateExchangeReceiveAmount(100_000, exchangeSettings.rateFromCoins, exchangeSettings.rateToExchangeCoins).toLocaleString()}).
+                Convert Exchange Coins into My Own Coins (e.g. 1,000,000 → {calculateExchangeReceiveAmount(1_000_000, safeSettings.rateFromCoins, safeSettings.rateToExchangeCoins).toLocaleString()}, 100,000 → {calculateExchangeReceiveAmount(100_000, safeSettings.rateFromCoins, safeSettings.rateToExchangeCoins).toLocaleString()}).
               </p>
             </div>
             <span
               className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
-                exchangeSettings.enabled
+                safeSettings.enabled
                   ? 'bg-emerald-500/15 border-emerald-400/40 text-emerald-300'
                   : 'bg-rose-500/15 border-rose-400/40 text-rose-300'
               }`}
             >
-              {exchangeSettings.enabled ? 'Exchange Active' : 'Paused by Admin'}
+              {safeSettings.enabled ? 'Exchange Active' : 'Paused by Admin'}
             </span>
           </div>
 
@@ -216,21 +246,21 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
             <div className="text-xs text-[#D6CEE8]">
               <span className="text-[#8E83A8]">Current Rate: </span>
               <span className="font-mono-num font-bold text-emerald-300">
-              {exchangeSettings.rateFromCoins.toLocaleString()}
+                {safeSettings.rateFromCoins.toLocaleString()}
               </span>{' '}
               Exchange Coins{' '}
               <ArrowRight className="w-3.5 h-3.5 inline mx-0.5 text-[#A89EC0]" />{' '}
               <span className="font-mono-num font-bold text-[#F3CF65]">
-                {exchangeSettings.rateToExchangeCoins.toLocaleString()}
+                {safeSettings.rateToExchangeCoins.toLocaleString()}
               </span>{' '}
               My Own Coins
             </div>
             <span className="text-[11px] font-mono-num font-semibold text-[#C4B5FD]">
-              Min {exchangeSettings.minExchangeAmount.toLocaleString()}
+              Min {safeSettings.minExchangeAmount.toLocaleString()}
             </span>
           </div>
 
-          {!exchangeSettings.enabled && (
+          {!safeSettings.enabled && (
             <div className="p-3.5 rounded-xl bg-rose-950/35 border border-rose-500/40 text-xs text-rose-200 flex items-center gap-2">
               <Lock className="w-4 h-4 text-rose-400 shrink-0" />
               Coin Exchange is currently disabled by the Admin. Your balances remain safe.
@@ -255,13 +285,13 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
                 pattern="[0-9]*"
                 value={amountInput}
                 onChange={(e) => handleAmountChange(e.target.value)}
-                disabled={!exchangeSettings.enabled || submitting}
+                disabled={!safeSettings.enabled || submitting}
                 placeholder="Enter coin amount (e.g. 1000000)"
                 className="w-full min-h-[48px] pl-4 pr-20 rounded-xl bg-[#09080D] border border-[#7C3AED]/40 text-base font-mono-num font-bold text-white placeholder-[#685F80] focus:outline-none focus:border-[#D4AF37] disabled:opacity-50"
               />
               <button
                 type="button"
-                disabled={!exchangeSettings.enabled || submitting || exchangeCoins <= 0}
+                disabled={!safeSettings.enabled || submitting || exchangeCoins <= 0}
                 onClick={() => handleAmountChange(String(exchangeCoins))}
                 className="absolute right-2 top-1/2 -translate-y-1/2 min-h-[34px] px-3 rounded-lg bg-[#D4AF37]/20 hover:bg-[#D4AF37]/35 text-[#F3CF65] text-xs font-bold disabled:opacity-40"
               >
@@ -275,7 +305,7 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
                 <button
                   key={preset.label}
                   type="button"
-                  disabled={!exchangeSettings.enabled || submitting}
+                  disabled={!safeSettings.enabled || submitting}
                   onClick={() => handleAmountChange(String(preset.value))}
                   className={`min-h-[40px] rounded-xl border text-xs font-mono-num font-bold transition-colors disabled:opacity-40 ${
                     parsedAmount === preset.value
@@ -305,7 +335,7 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
             </div>
           </div>
 
-          {validationError && parsedAmount > 0 && exchangeSettings.enabled && (
+          {validationError && parsedAmount > 0 && safeSettings.enabled && (
             <p className="text-xs text-rose-300 font-medium">{validationError}</p>
           )}
 
@@ -313,8 +343,15 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
             <div className="p-3 rounded-xl bg-emerald-950/35 border border-emerald-500/40 text-xs text-emerald-200 flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
               <span>
-                Completed: <strong className="font-mono-num">{lastReceipt.sourceAmount.toLocaleString()}</strong> Exchange Coins →{' '}
-                <strong className="font-mono-num">+{lastReceipt.receivedAmount.toLocaleString()}</strong> My Own Coins
+                Completed:{' '}
+                <strong className="font-mono-num">
+                  {Number(lastReceipt.sourceAmount ?? 0).toLocaleString()}
+                </strong>{' '}
+                Exchange Coins →{' '}
+                <strong className="font-mono-num">
+                  +{Number(lastReceipt.receivedAmount ?? 0).toLocaleString()}
+                </strong>{' '}
+                My Own Coins
               </span>
             </div>
           )}
@@ -346,12 +383,12 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
               </p>
             </div>
             <span className="text-xs font-mono-num text-[#8E83A8]">
-              {exchangeHistory.length} {exchangeHistory.length === 1 ? 'record' : 'records'}
+              {safeHistory.length} {safeHistory.length === 1 ? 'record' : 'records'}
             </span>
           </div>
 
           <div className="divide-y divide-white/5 max-h-[380px] overflow-y-auto pr-1">
-            {exchangeHistory.length === 0 ? (
+            {safeHistory.length === 0 ? (
               <div className="py-12 text-center space-y-1.5">
                 <Clock className="w-7 h-7 text-[#685F80] mx-auto" />
                 <p className="text-xs text-[#8E83A8]">No exchanges or gift receipts recorded yet.</p>
@@ -360,35 +397,42 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
                 </p>
               </div>
             ) : (
-              exchangeHistory.map((tx) => {
-                const dt = new Date(tx.createdAt);
+              safeHistory.map((tx, idx) => {
+                const receivedAmount = Number(tx?.receivedAmount ?? 0);
+                const sourceAmount = Number(tx?.sourceAmount ?? 0);
+                const rateFrom = Number(tx?.rateFrom ?? safeSettings.rateFromCoins);
+                const rateTo = Number(tx?.rateTo ?? safeSettings.rateToExchangeCoins);
+                const exchangeCoinsAfter = Number(tx?.exchangeCoinsAfter ?? 0);
+                const ownCoinsAfter = Number(tx?.ownCoinsAfter ?? 0);
+                const createdAt = tx?.createdAt || '';
+                const dt = new Date(createdAt);
                 const dateLabel = Number.isNaN(dt.getTime())
-                  ? tx.createdAt
+                  ? createdAt
                   : dt.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
                 const timeLabel = Number.isNaN(dt.getTime())
                   ? ''
                   : dt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
                 return (
-                  <div key={tx.id} className="py-3 flex items-center justify-between gap-3">
+                  <div key={tx?.id || idx} className="py-3 flex items-center justify-between gap-3">
                     <div className="min-w-0 space-y-0.5">
-                      {tx.type === 'gift_received' ? (
+                      {tx?.type === 'gift_received' ? (
                         <div className="text-xs font-semibold text-white">
                           <span className="font-mono-num text-emerald-300">
-                            +{tx.receivedAmount.toLocaleString()} Exchange Coins
+                            +{receivedAmount.toLocaleString()} Exchange Coins
                           </span>
-                          <span className="text-[#8E83A8]"> · {tx.giftName || 'Room gift'}</span>
-                          <span className="text-[#8E83A8]"> from {tx.sourceName || 'a member'}</span>
+                          <span className="text-[#8E83A8]"> · {tx?.giftName || 'Room gift'}</span>
+                          <span className="text-[#8E83A8]"> from {tx?.sourceName || 'a member'}</span>
                         </div>
                       ) : (
                         <div className="text-xs font-semibold text-white flex flex-wrap items-center gap-1.5">
                           <span className="font-mono-num text-emerald-300">
-                            -{tx.sourceAmount.toLocaleString()}
+                            -{sourceAmount.toLocaleString()}
                           </span>
                           <span className="text-[#8E83A8]">Exchange</span>
                           <ArrowRight className="w-3 h-3 text-[#8E83A8]" />
                           <span className="font-mono-num text-[#F3CF65]">
-                            +{tx.receivedAmount.toLocaleString()}
+                            +{receivedAmount.toLocaleString()}
                           </span>
                           <span className="text-[#8E83A8]">My Own</span>
                         </div>
@@ -396,20 +440,20 @@ export const DualCoinWalletSection: React.FC<DualCoinWalletSectionProps> = ({
                       <div className="text-[11px] text-[#8E83A8] font-mono-num">
                         {dateLabel}
                         {timeLabel ? ` · ${timeLabel}` : ''}
-                        {tx.type === 'gift_received'
+                        {tx?.type === 'gift_received'
                           ? ' · Gift received'
-                          : ` · Rate ${tx.rateFrom.toLocaleString()} → ${tx.rateTo.toLocaleString()}`}
+                          : ` · Rate ${rateFrom.toLocaleString()} → ${rateTo.toLocaleString()}`}
                       </div>
                     </div>
 
                     <div className="text-right shrink-0 font-mono-num">
                       <div className="text-xs font-bold text-[#F3CF65]">
-                        +{tx.receivedAmount.toLocaleString()}
+                        +{receivedAmount.toLocaleString()}
                       </div>
                       <div className="text-[10px] text-[#685F80]">
-                        {tx.type === 'gift_received'
-                          ? `Exchange Bal: ${tx.exchangeCoinsAfter.toLocaleString()}`
-                          : `Own Bal: ${tx.ownCoinsAfter.toLocaleString()}`}
+                        {tx?.type === 'gift_received'
+                          ? `Exchange Bal: ${exchangeCoinsAfter.toLocaleString()}`
+                          : `Own Bal: ${ownCoinsAfter.toLocaleString()}`}
                       </div>
                     </div>
                   </div>
