@@ -11,6 +11,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react';
+import dragonTigerImg from '../../assets/images/dragon_tiger_icon_1797604840134.jpg';
 import type { AutoGameHistoryRecord, AutoGamePublicState } from '../../shared/types';
 import {
   fetchAutoGameHistoryApi,
@@ -195,40 +196,22 @@ const SafeCircleAvatar: React.FC<{
   );
 };
 
-const DragonWatermarkSvg: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <svg viewBox="0 0 120 120" className={className} fill="none" aria-hidden="true">
-    <path
-      d="M22 92C16 70 22 44 39 30L30 14L49 22C60 15 74 16 86 24L99 15L92 34C106 47 107 69 95 86C85 99 70 105 55 104C38 103 26 99 22 92Z"
-      fill="currentColor"
-      fillOpacity="0.22"
-      stroke="currentColor"
-      strokeWidth="3"
+/** Real HD Dragon & Tiger portraits cropped cleanly from dragonTigerImg */
+const BeastPhotoPortrait: React.FC<{
+  side: 'dragon' | 'tiger';
+  className?: string;
+}> = ({ side, className = '' }) => (
+  <div className={`relative overflow-hidden ${className}`}>
+    <img
+      src={dragonTigerImg}
+      alt={side === 'dragon' ? 'Dragon' : 'Tiger'}
+      style={{
+        objectPosition: side === 'dragon' ? '22% 48%' : '78% 48%',
+        transform: 'scale(1.85)',
+      }}
+      className="w-full h-full object-cover select-none pointer-events-none"
     />
-    <path
-      d="M42 52L54 45L50 58L42 52ZM78 52L66 45L70 58L78 52ZM46 74C54 81 66 81 74 74"
-      stroke="currentColor"
-      strokeWidth="3"
-      strokeLinecap="round"
-    />
-  </svg>
-);
-
-const TigerWatermarkSvg: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <svg viewBox="0 0 120 120" className={className} fill="none" aria-hidden="true">
-    <path
-      d="M28 40L21 20L42 30C54 24 66 24 78 30L99 20L92 40C101 52 101 73 91 88C81 100 68 105 60 105C52 105 39 100 29 88C19 73 19 52 28 40Z"
-      fill="currentColor"
-      fillOpacity="0.22"
-      stroke="currentColor"
-      strokeWidth="3"
-    />
-    <path
-      d="M40 54L50 50L48 59L40 54ZM80 54L70 50L72 59L80 54ZM48 73L60 66L72 73M60 66V83M49 85C55 89 65 89 71 85"
-      stroke="currentColor"
-      strokeWidth="3"
-      strokeLinecap="round"
-    />
-  </svg>
+  </div>
 );
 
 const TieWatermarkSvg: React.FC<{ className?: string }> = ({ className = '' }) => (
@@ -244,98 +227,98 @@ const TieWatermarkSvg: React.FC<{ className?: string }> = ({ className = '' }) =
   </svg>
 );
 
-const RoaringBeastBurst: React.FC<{ winner: 'dragon' | 'tiger' | 'tie' }> = ({ winner }) => {
+const PlayingCardFace: React.FC<{
+  card: ParsedCard;
+  isWinner: boolean;
+  size?: 'arena' | 'compact';
+  sideLabel?: 'Dragon' | 'Tiger';
+}> = ({ card, isWinner, size = 'arena', sideLabel }) => {
+  const isArena = size === 'arena';
+  return (
+    <div
+      className={`dt-card-face-reveal relative rounded-xl bg-white border-2 shadow-[0_10px_28px_rgba(0,0,0,0.75)] flex flex-col justify-between ${
+        isArena ? 'w-[66px] h-[94px] sm:w-[78px] sm:h-[110px] p-1.5' : 'w-[54px] h-[76px] p-1'
+      } ${
+        isWinner
+          ? 'border-[#FDE047] ring-2 ring-[#FDE047] shadow-[0_0_24px_rgba(253,224,71,0.9)]'
+          : 'border-white/95'
+      }`}
+    >
+      {isWinner && (
+        <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-gradient-to-r from-[#FACC15] to-[#EA580C] border border-[#FEF9C3] text-[8px] font-black text-[#290903] tracking-wider uppercase shadow">
+          WIN
+        </span>
+      )}
+      <div
+        className={`flex flex-col items-start leading-none ${
+          card.isRed ? 'text-[#DC2626]' : 'text-[#0F172A]'
+        }`}
+      >
+        <span className={`${isArena ? 'text-lg sm:text-xl' : 'text-sm'} font-black tracking-tight`}>
+          {card.label}
+        </span>
+        <span className={`${isArena ? 'text-xs sm:text-sm' : 'text-[10px]'} leading-none mt-0.5`}>
+          {card.symbol}
+        </span>
+      </div>
+      <div
+        className={`self-center leading-none ${
+          isArena ? 'text-4xl sm:text-5xl pb-1' : 'text-2xl pb-0.5'
+        } ${card.isRed ? 'text-[#DC2626]' : 'text-[#0F172A]'}`}
+      >
+        {card.symbol}
+      </div>
+      {sideLabel && (
+        <span className="text-center text-[7px] font-black uppercase tracking-wider text-slate-500 leading-none">
+          {sideLabel}
+        </span>
+      )}
+    </div>
+  );
+};
+
+const RoaringBeastBurst: React.FC<{ winner: 'dragon' | 'tiger' | 'tie'; compact?: boolean }> = ({
+  winner,
+  compact = false,
+}) => {
   const isDragon = winner === 'dragon';
   const isTiger = winner === 'tiger';
+  const sizeCls = compact ? 'w-20 h-20' : 'w-28 h-28 sm:w-32 sm:h-32';
+  const innerCls = compact ? 'w-16 h-16' : 'w-22 h-22 sm:w-26 sm:h-26';
+
   return (
     <div className="relative flex flex-col items-center justify-center">
       <div
-        className={`relative w-36 h-36 sm:w-44 sm:h-44 rounded-full flex items-center justify-center ${
+        className={`relative ${sizeCls} rounded-full flex items-center justify-center ${
           isDragon
-            ? 'bg-[radial-gradient(circle,rgba(251,146,60,0.85)_0%,rgba(220,38,38,0.65)_48%,transparent_72%)]'
+            ? 'bg-[radial-gradient(circle,rgba(251,146,60,0.9)_0%,rgba(220,38,38,0.68)_52%,transparent_75%)]'
             : isTiger
-              ? 'bg-[radial-gradient(circle,rgba(125,211,252,0.92)_0%,rgba(37,99,235,0.72)_48%,transparent_72%)]'
-              : 'bg-[radial-gradient(circle,rgba(254,240,138,0.92)_0%,rgba(217,119,6,0.72)_48%,transparent_72%)]'
+              ? 'bg-[radial-gradient(circle,rgba(125,211,252,0.92)_0%,rgba(37,99,235,0.72)_52%,transparent_75%)]'
+              : 'bg-[radial-gradient(circle,rgba(254,240,138,0.92)_0%,rgba(217,119,6,0.72)_52%,transparent_75%)]'
         }`}
       >
         <div
-          className={`absolute inset-2 rounded-full border-2 animate-ping opacity-35 ${
+          className={`absolute inset-1 rounded-full border-2 animate-ping opacity-40 ${
             isDragon ? 'border-[#FDBA74]' : isTiger ? 'border-[#7DD3FC]' : 'border-[#FEF08A]'
           }`}
         />
-        <svg viewBox="0 0 140 140" className="w-32 h-32 sm:w-36 sm:h-36 drop-shadow-[0_0_22px_rgba(255,255,255,0.55)]">
-          <defs>
-            <radialGradient id="dt-beast-core" cx="50%" cy="45%" r="55%">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
-              <stop
-                offset="55%"
-                stopColor={isDragon ? '#FB923C' : isTiger ? '#38BDF8' : '#FACC15'}
-                stopOpacity="0.95"
-              />
-              <stop
-                offset="100%"
-                stopColor={isDragon ? '#991B1B' : isTiger ? '#1D4ED8' : '#92400E'}
-                stopOpacity="0.9"
-              />
-            </radialGradient>
-          </defs>
-          {isDragon ? (
-            <g>
-              <path
-                d="M25 96C16 66 24 38 45 25L33 10L56 18C66 11 79 11 91 19L108 10L99 31C116 47 117 75 103 95C91 112 75 119 60 118C44 117 31 109 25 96Z"
-                fill="url(#dt-beast-core)"
-                stroke="#FEF08A"
-                strokeWidth="2.5"
-              />
-              <path
-                d="M42 52L58 46L54 60L42 52ZM98 52L82 46L86 60L98 52Z"
-                fill="#FEF9C3"
-              />
-              <path
-                d="M48 80C56 71 84 71 92 80C86 96 76 105 70 105C64 105 54 96 48 80Z"
-                fill="#450A0A"
-                stroke="#FDBA74"
-                strokeWidth="2"
-              />
-              <path d="M55 81L59 90L63 81M77 81L81 90L85 81" stroke="#FFFBEB" strokeWidth="2.2" strokeLinecap="round" />
-            </g>
-          ) : isTiger ? (
-            <g>
-              <path
-                d="M32 39L24 14L49 27C62 20 78 20 91 27L116 14L108 39C120 55 120 82 106 100C94 115 79 121 70 121C61 121 46 115 34 100C20 82 20 55 32 39Z"
-                fill="url(#dt-beast-core)"
-                stroke="#E0F2FE"
-                strokeWidth="2.5"
-              />
-              <path
-                d="M45 55L59 50L56 62L45 55ZM95 55L81 50L84 62L95 55Z"
-                fill="#FFFFFF"
-              />
-              <path d="M62 34L70 46L78 34M35 66H48M92 66H105" stroke="#0C4A6E" strokeWidth="3" strokeLinecap="round" />
-              <path
-                d="M51 82C60 72 80 72 89 82C84 100 76 108 70 108C64 108 56 100 51 82Z"
-                fill="#082F49"
-                stroke="#BAE6FD"
-                strokeWidth="2"
-              />
-              <path d="M56 82L60 93L64 82M76 82L80 93L84 82" stroke="#FFFFFF" strokeWidth="2.3" strokeLinecap="round" />
-            </g>
-          ) : (
-            <g>
-              <circle cx="70" cy="70" r="46" fill="url(#dt-beast-core)" stroke="#FEF9C3" strokeWidth="3" />
-              <path
-                d="M70 34V100M40 52H100M40 52L30 76H50L40 52ZM100 52L90 76H110L100 52ZM50 102H90"
-                stroke="#451A03"
-                strokeWidth="4.5"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </g>
-          )}
-        </svg>
+        {isDragon || isTiger ? (
+          <BeastPhotoPortrait
+            side={isDragon ? 'dragon' : 'tiger'}
+            className={`${innerCls} rounded-full border-2 ${
+              isDragon
+                ? 'border-[#FDE047] shadow-[0_0_24px_rgba(251,146,60,0.9)]'
+                : 'border-[#7DD3FC] shadow-[0_0_24px_rgba(56,189,248,0.9)]'
+            }`}
+          />
+        ) : (
+          <div className={`${innerCls} rounded-full border-2 border-[#FEF9C3] bg-gradient-to-b from-[#FDE047] to-[#B45309] flex items-center justify-center shadow-lg`}>
+            <TieWatermarkSvg className="w-12 h-12 text-[#451A03]" />
+          </div>
+        )}
       </div>
       <div
-        className={`-mt-3 px-4 py-1 rounded-full border text-xs font-black tracking-wider uppercase shadow-lg ${
+        className={`-mt-2 px-3.5 py-0.5 rounded-full border text-[11px] font-black tracking-wider uppercase shadow-lg ${
           isDragon
             ? 'bg-gradient-to-r from-[#DC2626] via-[#EA580C] to-[#991B1B] border-[#FDE047] text-white'
             : isTiger
@@ -415,7 +398,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
   };
 
   useEffect(() => {
-    const t = window.setTimeout(() => setShowSplash(false), 650);
+    const t = window.setTimeout(() => setShowSplash(false), 600);
     return () => window.clearTimeout(t);
   }, []);
 
@@ -479,9 +462,9 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
       currentRoundStakesRef.current = myRoundMap;
 
       const resultDurationMs = Math.max(2800, current.resultEndsAt - current.bettingEndsAt);
-      const drawAt = 160;
-      const beastAt = Math.min(620, Math.round(resultDurationMs * 0.16));
-      const summaryAt = Math.max(1750, Math.round(resultDurationMs * 0.52));
+      const drawAt = 120;
+      const beastAt = Math.min(550, Math.round(resultDurationMs * 0.14));
+      const summaryAt = Math.max(1900, Math.round(resultDurationMs * 0.48));
 
       setCardsFlipped(true);
       const drawTimer = window.setTimeout(() => setResultStage('drawing'), drawAt);
@@ -541,7 +524,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
   }, [chipOptions, selectedChip]);
 
   const syncedNow = nowMs + serverOffsetMs;
-  const totalBettingSec = autoState?.bettingDurationSec || 10;
+  const totalBettingSec = autoState?.bettingDurationSec || 20;
   const secondsLeft = useMemo(() => {
     if (!autoState) return totalBettingSec;
     if (autoState.status === 'betting') {
@@ -576,8 +559,8 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
       const c = bet.choice as 'dragon' | 'tie' | 'tiger';
       if (map[c] && map[c].length < 18) {
         const seed = hashSeed(bet.id);
-        const xPct = 14 + (seed % 72);
-        const yPct = 18 + ((seed >>> 8) % 62);
+        const xPct = 15 + (seed % 70);
+        const yPct = 20 + ((seed >>> 8) % 58);
         map[c].push({
           id: bet.id,
           amount: bet.amount,
@@ -781,7 +764,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
         @keyframes dt-card-zoom-flip {
           0% { transform: scaleX(0.12) scale(0.92); opacity: 0.45; }
           60% { transform: scaleX(1.03) scale(1.16); opacity: 1; }
-          100% { transform: scaleX(1) scale(1.12); opacity: 1; }
+          100% { transform: scaleX(1) scale(1.1); opacity: 1; }
         }
         @keyframes dt-beast-roar {
           0% { transform: scale(0.38); opacity: 0; }
@@ -803,37 +786,30 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
         }
       `}</style>
 
-      {/* Split Fire (Dragon) & Ice (Tiger) Arena Background */}
-      <div
+      {/* Real HD Dragon (Left) & Tiger (Right) Arena Backdrop */}
+      <img
+        src={dragonTigerImg}
+        alt=""
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(105deg,rgba(153,27,27,0.82)_0%,rgba(234,88,12,0.52)_34%,rgba(15,23,42,0.7)_50%,rgba(29,78,216,0.58)_68%,rgba(14,116,144,0.75)_100%)]"
+        className="pointer-events-none absolute inset-x-0 top-0 w-full h-56 object-cover opacity-55"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_26%,rgba(251,146,60,0.48),transparent_44%),radial-gradient(circle_at_85%_26%,rgba(56,189,248,0.48),transparent_44%),linear-gradient(180deg,rgba(0,0,0,0.28)_0%,rgba(20,4,10,0.78)_45%,rgba(24,4,8,0.96)_100%)]"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(20,4,10,0.45)_0%,rgba(20,4,10,0.68)_36%,rgba(24,4,8,0.96)_62%,rgba(24,4,8,0.99)_100%)]"
       />
 
       {/* Quick Fire vs Ice Loading Splash */}
       {(showSplash || !autoState) && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[linear-gradient(115deg,#7F1D1D_0%,#EA580C_38%,#0F172A_52%,#1D4ED8_72%,#0369A1_100%)]">
-          <div className="flex items-center gap-6">
-            <div className="flex flex-col items-center">
-              <DragonWatermarkSvg className="w-24 h-24 text-[#FDBA74] drop-shadow-[0_0_24px_rgba(251,146,60,0.9)]" />
-              <span className="mt-1 font-display text-lg font-black tracking-widest text-[#FDE047]">
-                DRAGON
-              </span>
-            </div>
-            <span className="font-display text-3xl font-black italic text-white drop-shadow-[0_0_16px_rgba(253,224,71,0.85)]">
-              VS
-            </span>
-            <div className="flex flex-col items-center">
-              <TigerWatermarkSvg className="w-24 h-24 text-[#7DD3FC] drop-shadow-[0_0_24px_rgba(56,189,248,0.9)]" />
-              <span className="mt-1 font-display text-lg font-black tracking-widest text-[#BAE6FD]">
-                TIGER
-              </span>
-            </div>
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#0F050A]">
+          <img
+            src={dragonTigerImg}
+            alt="Dragon vs Tiger"
+            className="w-44 h-44 rounded-3xl object-cover border-2 border-[#FDE047] shadow-[0_0_32px_rgba(251,146,60,0.65)]"
+          />
+          <div className="mt-4 font-display text-lg font-black tracking-widest text-[#FDE047]">
+            DRAGON AND TIGER
           </div>
-          <div className="mt-6 w-48 h-2 rounded-full bg-black/55 border border-[#FDE047]/60 overflow-hidden">
+          <div className="mt-3 w-48 h-2 rounded-full bg-black/65 border border-[#FDE047]/60 overflow-hidden">
             <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-[#F97316] via-[#FDE047] to-[#38BDF8] animate-pulse" />
           </div>
           <span className="mt-2 text-xs font-bold tracking-wider text-[#FEF3C7]">Loading...</span>
@@ -914,9 +890,8 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
         </div>
       </div>
 
-      {/* Main Card Arena (Cards ALWAYS Stay Clearly Visible Above Result Burst!) */}
+      {/* Main Card Arena (Cards ALWAYS Visible at Top!) */}
       <div className="relative z-20 shrink-0 px-3 pt-1 pb-1.5">
-        {/* Ping Badge on right */}
         <div className="absolute right-2.5 top-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/50 border border-emerald-400/35 text-[9px] font-bold text-emerald-300">
           <Wifi className="w-2.5 h-2.5" />
           <span className="font-mono-num">{pingMs}ms</span>
@@ -924,39 +899,20 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
 
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
           {/* Dragon Card Slot */}
-          <div className="flex flex-col items-center justify-center min-h-[104px] sm:min-h-[118px]">
+          <div className="flex flex-col items-center justify-center min-h-[106px] sm:min-h-[120px]">
             {showDragonCardFace && dragonCard ? (
-              <div
-                className={`dt-card-face-reveal relative w-[64px] h-[90px] sm:w-[76px] sm:h-[106px] rounded-xl bg-white border-2 p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.7)] flex flex-col justify-between ${
-                  isResultPhase && winnerChoice === 'dragon'
-                    ? 'border-[#FDE047] ring-2 ring-[#FDE047] shadow-[0_0_24px_rgba(253,224,71,0.85)]'
-                    : 'border-white'
-                }`}
-              >
-                <div
-                  className={`flex flex-col items-start leading-none ${
-                    dragonCard.isRed ? 'text-[#DC2626]' : 'text-[#0F172A]'
-                  }`}
-                >
-                  <span className="text-lg sm:text-xl font-black tracking-tight">
-                    {dragonCard.label}
-                  </span>
-                  <span className="text-xs sm:text-sm leading-none mt-0.5">{dragonCard.symbol}</span>
-                </div>
-                <div
-                  className={`self-center text-4xl sm:text-5xl leading-none pb-1 ${
-                    dragonCard.isRed ? 'text-[#DC2626]' : 'text-[#0F172A]'
-                  }`}
-                >
-                  {dragonCard.symbol}
-                </div>
-              </div>
+              <PlayingCardFace
+                card={dragonCard}
+                isWinner={Boolean(isResultPhase && (winnerChoice === 'dragon' || winnerChoice === 'tie'))}
+                sideLabel="Dragon"
+              />
             ) : (
               <div className="w-[64px] h-[90px] sm:w-[76px] sm:h-[106px] rounded-xl border-2 border-[#FCA5A5] bg-gradient-to-br from-[#DC2626] via-[#991B1B] to-[#450A0A] p-1 shadow-[0_8px_22px_rgba(220,38,38,0.55)]">
                 <div className="w-full h-full rounded-lg border border-[#FDE047]/65 bg-[repeating-linear-gradient(45deg,rgba(254,226,226,0.14)_0px,rgba(254,226,226,0.14)_3px,transparent_3px,transparent_7px)] flex items-center justify-center">
-                  <div className="w-8 h-8 rounded-full border border-[#FDE047]/70 bg-[#7F1D1D]/85 flex items-center justify-center">
-                    <span className="text-lg leading-none">🐉</span>
-                  </div>
+                  <BeastPhotoPortrait
+                    side="dragon"
+                    className="w-9 h-9 rounded-full border border-[#FDE047]/80 shadow"
+                  />
                 </div>
               </div>
             )}
@@ -979,46 +935,27 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black/40 border border-[#FDE047]/45 flex items-center justify-center">
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black/55 border border-[#FDE047]/65 flex items-center justify-center shadow">
                 <span className="text-xs font-black italic text-[#FDE047]">VS</span>
               </div>
             )}
           </div>
 
           {/* Tiger Card Slot */}
-          <div className="flex flex-col items-center justify-center min-h-[104px] sm:min-h-[118px]">
+          <div className="flex flex-col items-center justify-center min-h-[106px] sm:min-h-[120px]">
             {showTigerCardFace && tigerCard ? (
-              <div
-                className={`dt-card-face-reveal relative w-[64px] h-[90px] sm:w-[76px] sm:h-[106px] rounded-xl bg-white border-2 p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.7)] flex flex-col justify-between ${
-                  isResultPhase && winnerChoice === 'tiger'
-                    ? 'border-[#7DD3FC] ring-2 ring-[#FDE047] shadow-[0_0_24px_rgba(56,189,248,0.85)]'
-                    : 'border-white'
-                }`}
-              >
-                <div
-                  className={`flex flex-col items-start leading-none ${
-                    tigerCard.isRed ? 'text-[#DC2626]' : 'text-[#0F172A]'
-                  }`}
-                >
-                  <span className="text-lg sm:text-xl font-black tracking-tight">
-                    {tigerCard.label}
-                  </span>
-                  <span className="text-xs sm:text-sm leading-none mt-0.5">{tigerCard.symbol}</span>
-                </div>
-                <div
-                  className={`self-center text-4xl sm:text-5xl leading-none pb-1 ${
-                    tigerCard.isRed ? 'text-[#DC2626]' : 'text-[#0F172A]'
-                  }`}
-                >
-                  {tigerCard.symbol}
-                </div>
-              </div>
+              <PlayingCardFace
+                card={tigerCard}
+                isWinner={Boolean(isResultPhase && (winnerChoice === 'tiger' || winnerChoice === 'tie'))}
+                sideLabel="Tiger"
+              />
             ) : (
               <div className="w-[64px] h-[90px] sm:w-[76px] sm:h-[106px] rounded-xl border-2 border-[#93C5FD] bg-gradient-to-br from-[#2563EB] via-[#1E40AF] to-[#0F172A] p-1 shadow-[0_8px_22px_rgba(37,99,235,0.55)]">
                 <div className="w-full h-full rounded-lg border border-[#BAE6FD]/65 bg-[repeating-linear-gradient(45deg,rgba(191,219,254,0.14)_0px,rgba(191,219,254,0.14)_3px,transparent_3px,transparent_7px)] flex items-center justify-center">
-                  <div className="w-8 h-8 rounded-full border border-[#BAE6FD]/70 bg-[#1E3A8A]/85 flex items-center justify-center">
-                    <span className="text-lg leading-none">🐯</span>
-                  </div>
+                  <BeastPhotoPortrait
+                    side="tiger"
+                    className="w-9 h-9 rounded-full border border-[#BAE6FD]/80 shadow"
+                  />
                 </div>
               </div>
             )}
@@ -1026,25 +963,25 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
         </div>
 
         {/* Result Streak Strip ("Result: NEW ...") */}
-        <div className="mt-1.5 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/50 border border-white/10">
+        <div className="mt-1.5 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/55 border border-white/10">
           <span className="text-[10px] font-bold text-[#FEF3C7] shrink-0">Result:</span>
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1 py-0.5">
             {(autoState?.recentRounds ?? []).slice(0, 11).map((r, idx) => {
               const win = r.winningChoices[0] || 'dragon';
               return (
                 <div key={r.roundId} className="relative flex flex-col items-center shrink-0">
-                  <span
-                    title={`#${r.roundNumber}: ${r.summary}`}
-                    className={`w-5 h-5 rounded-full text-[10px] inline-flex items-center justify-center border shadow ${
-                      win === 'dragon'
-                        ? 'bg-gradient-to-b from-[#FDE047] via-[#EA580C] to-[#991B1B] border-[#FEF08A]'
-                        : win === 'tiger'
-                          ? 'bg-gradient-to-b from-[#38BDF8] via-[#2563EB] to-[#1E3A8A] border-[#BAE6FD]'
-                          : 'bg-gradient-to-b from-[#FEF08A] to-[#D97706] border-[#FFFBEB]'
-                    }`}
-                  >
-                    {win === 'dragon' ? '🐉' : win === 'tiger' ? '🐯' : '⚖️'}
-                  </span>
+                  {win === 'dragon' || win === 'tiger' ? (
+                    <BeastPhotoPortrait
+                      side={win}
+                      className={`w-5 h-5 rounded-full border shadow ${
+                        win === 'dragon' ? 'border-[#FEF08A]' : 'border-[#7DD3FC]'
+                      }`}
+                    />
+                  ) : (
+                    <span className="w-5 h-5 rounded-full text-[10px] inline-flex items-center justify-center border border-[#FFFBEB] bg-gradient-to-b from-[#FEF08A] to-[#D97706] shadow">
+                      ⚖️
+                    </span>
+                  )}
                   {idx === 0 && (
                     <span className="mt-[1px] px-1 rounded bg-[#B91C1C] text-[7px] font-black leading-tight text-[#FEF08A] tracking-tighter">
                       NEW
@@ -1057,41 +994,34 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
         </div>
       </div>
 
-      {/* Lower Betting Stage & Prize Draw / Beast Overlay (Scoped BELOW Enlarged Cards!) */}
+      {/* Lower Betting Stage (With Real Dragon Photo Left & Tiger Photo Right!) */}
       <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-between px-2.5 pb-1.5">
-        {/* 3 Textured Betting Pads */}
-        <div className="relative grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-[146px]">
+        <div className="relative grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-[154px]">
           {(
             [
               {
                 id: 'dragon' as const,
                 label: 'Dragon',
                 mult: dragonMult,
-                padBg: 'from-[#881313]/95 via-[#630D0D]/95 to-[#3B0707]/95 border-[#FCA5A5]/65',
-                pillBg: 'bg-gradient-to-b from-[#B91C1C] to-[#7F1D1D] border-[#FDE047]/65 text-white',
-                watermarkColor: 'text-[#F87171]',
-                multBar: 'from-[#991B1B] via-[#B45309] to-[#991B1B] border-[#FDE047]/70 text-[#FEF08A]',
-                Watermark: DragonWatermarkSvg,
+                padBg: 'from-[#881313]/95 via-[#630D0D]/95 to-[#3B0707]/95 border-[#FCA5A5]/70',
+                pillBg: 'bg-gradient-to-b from-[#B91C1C] to-[#7F1D1D] border-[#FDE047]/70 text-white',
+                multBar: 'from-[#991B1B] via-[#B45309] to-[#991B1B] border-[#FDE047]/75 text-[#FEF08A]',
               },
               {
                 id: 'tie' as const,
                 label: 'Tie',
                 mult: tieMult,
-                padBg: 'from-[#78350F]/95 via-[#582608]/95 to-[#361604]/95 border-[#FDE047]/70',
+                padBg: 'from-[#78350F]/95 via-[#582608]/95 to-[#361604]/95 border-[#FDE047]/75',
                 pillBg: 'bg-gradient-to-b from-[#D97706] to-[#92400E] border-[#FEF08A]/75 text-white',
-                watermarkColor: 'text-[#FBBF24]',
                 multBar: 'from-[#92400E] via-[#D97706] to-[#92400E] border-[#FEF08A]/75 text-[#FEF08A]',
-                Watermark: TieWatermarkSvg,
               },
               {
                 id: 'tiger' as const,
                 label: 'Tiger',
                 mult: tigerMult,
-                padBg: 'from-[#1E3A8A]/95 via-[#172554]/95 to-[#0B132B]/95 border-[#93C5FD]/65',
-                pillBg: 'bg-gradient-to-b from-[#2563EB] to-[#1E3A8A] border-[#BAE6FD]/65 text-white',
-                watermarkColor: 'text-[#60A5FA]',
-                multBar: 'from-[#1E3A8A] via-[#1D4ED8] to-[#1E3A8A] border-[#93C5FD]/70 text-[#FEF08A]',
-                Watermark: TigerWatermarkSvg,
+                padBg: 'from-[#1E3A8A]/95 via-[#172554]/95 to-[#0B132B]/95 border-[#93C5FD]/70',
+                pillBg: 'bg-gradient-to-b from-[#2563EB] to-[#1E3A8A] border-[#BAE6FD]/70 text-white',
+                multBar: 'from-[#1E3A8A] via-[#1D4ED8] to-[#1E3A8A] border-[#93C5FD]/75 text-[#FEF08A]',
               },
             ] as const
           ).map((pad) => {
@@ -1109,7 +1039,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
                   onClick={() => void handlePlaceBet(pad.id)}
                   className={`relative flex-1 min-h-0 rounded-xl border-2 bg-gradient-to-b ${pad.padBg} p-1.5 flex flex-col items-center justify-between overflow-hidden transition-transform active:scale-[0.98] ${
                     isWin
-                      ? 'ring-2 ring-[#FDE047] shadow-[0_0_24px_rgba(253,224,71,0.85)]'
+                      ? 'ring-2 ring-[#FDE047] shadow-[0_0_24px_rgba(253,224,71,0.9)]'
                       : isPulsing
                         ? 'scale-[1.03] ring-2 ring-[#FEF08A]'
                         : ''
@@ -1118,10 +1048,24 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
                   {/* Inner filigree frame */}
                   <span className="pointer-events-none absolute inset-1 rounded-lg border border-[#FDE047]/30" />
 
-                  {/* Watermark Beast */}
-                  <pad.Watermark
-                    className={`pointer-events-none absolute inset-0 m-auto w-20 h-20 sm:w-24 sm:h-24 ${pad.watermarkColor}`}
-                  />
+                  {/* Real Dragon Picture (Left Box), Tie Crest (Center), Real Tiger Picture (Right Box) */}
+                  {pad.id === 'dragon' ? (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                      <BeastPhotoPortrait
+                        side="dragon"
+                        className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border-2 border-[#FDE047]/55 opacity-85 shadow-[0_0_18px_rgba(251,146,60,0.45)]"
+                      />
+                    </div>
+                  ) : pad.id === 'tiger' ? (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                      <BeastPhotoPortrait
+                        side="tiger"
+                        className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border-2 border-[#7DD3FC]/55 opacity-85 shadow-[0_0_18px_rgba(56,189,248,0.45)]"
+                      />
+                    </div>
+                  ) : (
+                    <TieWatermarkSvg className="pointer-events-none absolute inset-0 m-auto w-20 h-20 sm:w-24 sm:h-24 text-[#FBBF24]" />
+                  )}
 
                   {/* Top Choice Pill */}
                   <span
@@ -1138,7 +1082,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
                         <div
                           key={chip.id}
                           style={{ left: `${chip.xPct}%`, top: `${chip.yPct}%` }}
-                          className={`dt-chip-drop absolute w-6 h-6 rounded-full border-2 ${st.ring} shadow-[0_2px_6px_rgba(0,0,0,0.65)] flex items-center justify-center`}
+                          className={`dt-chip-drop absolute w-6 h-6 rounded-full border-2 ${st.ring} shadow-[0_2px_6px_rgba(0,0,0,0.7)] flex items-center justify-center`}
                         >
                           <div
                             className={`w-[17px] h-[17px] rounded-full border border-dashed border-white/75 ${st.face} flex items-center justify-center`}
@@ -1173,7 +1117,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
             );
           })}
 
-          {/* Scoped Prize Draw & Roaring Beast Overlay (Covers ONLY Pads, NEVER Cards Above!) */}
+          {/* Scoped Prize Draw & Winning Beast Burst (Covers ONLY Pads, Cards Above Stay Visible!) */}
           {isResultPhase && resultStage !== 'none' && !showSettlementModal && (
             <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
               {resultStage === 'drawing' ? (
@@ -1255,60 +1199,67 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
         </p>
       </div>
 
-      {/* Gold-Trimmed Crimson Settlement Modal (Like Video End!) */}
+      {/* Gold-Trimmed Crimson Settlement Modal (Shows Revealed Winning Cards Right Inside!) */}
       {showSettlementModal && winnerChoice && (
         <div
           onClick={() => setDismissedRoundId(autoState?.roundId ?? null)}
-          className="absolute inset-0 z-30 flex items-center justify-center bg-black/65 p-3"
+          className="absolute inset-x-0 bottom-0 top-[148px] sm:top-[164px] z-30 flex items-center justify-center bg-black/55 px-3 pb-2"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[330px] rounded-xl border-2 border-[#FDE047] bg-gradient-to-b from-[#690B0B] via-[#4C0606] to-[#2B0303] shadow-[0_0_36px_rgba(250,204,21,0.4)] overflow-hidden text-white"
+            className="relative w-full max-w-[335px] rounded-xl border-2 border-[#FDE047] bg-gradient-to-b from-[#690B0B] via-[#4C0606] to-[#2B0303] shadow-[0_0_36px_rgba(250,204,21,0.45)] overflow-hidden text-white"
           >
             {/* Top Ribbon Banner */}
-            <div className="flex justify-center pt-2">
-              <div className="px-8 py-1 rounded-full bg-gradient-to-r from-[#991B1B] via-[#DC2626] to-[#991B1B] border border-[#FDE047] shadow">
-                <span className="text-sm font-black tracking-wide text-white">Settlement</span>
+            <div className="flex items-center justify-between px-3 pt-2">
+              <span className="text-[10px] font-bold text-[#FEF08A] font-mono-num">
+                Round:{autoState?.roundNumber ?? 0}
+              </span>
+              <div className="px-6 py-0.5 rounded-full bg-gradient-to-r from-[#991B1B] via-[#DC2626] to-[#991B1B] border border-[#FDE047] shadow">
+                <span className="text-xs font-black tracking-wide text-white">Settlement</span>
               </div>
+              <button
+                type="button"
+                onClick={() => setDismissedRoundId(autoState?.roundId ?? null)}
+                className="p-1 rounded-full bg-black/35 text-[#FDE047]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
 
-            <div className="text-center text-[11px] font-bold text-[#FEF08A] mt-1 font-mono-num">
-              Round:{autoState?.roundNumber ?? 0}
-            </div>
-
-            {/* Center Winning Beast */}
-            <div className="my-2 flex flex-col items-center justify-center">
-              <div className="scale-90">
-                <RoaringBeastBurst winner={winnerChoice} />
-              </div>
-              {dragonCard && tigerCard && (
-                <div className="mt-1 flex items-center gap-2 text-xs font-black">
-                  <span className="px-2 py-0.5 rounded bg-black/45 border border-[#FCA5A5]/50 text-[#FEE2E2]">
-                    🐉 {dragonCard.label}
-                    {dragonCard.symbol}
-                  </span>
-                  <span className="text-[#FDE047]">vs</span>
-                  <span className="px-2 py-0.5 rounded bg-black/45 border border-[#93C5FD]/50 text-[#DBEAFE]">
-                    🐯 {tigerCard.label}
-                    {tigerCard.symbol}
-                  </span>
-                </div>
+            {/* Revealed Cards + Winning Beast Side-by-Side */}
+            <div className="my-2 px-3 flex items-center justify-center gap-3">
+              {dragonCard && (
+                <PlayingCardFace
+                  card={dragonCard}
+                  isWinner={winnerChoice === 'dragon' || winnerChoice === 'tie'}
+                  size="compact"
+                  sideLabel="Dragon"
+                />
+              )}
+              <RoaringBeastBurst winner={winnerChoice} compact />
+              {tigerCard && (
+                <PlayingCardFace
+                  card={tigerCard}
+                  isWinner={winnerChoice === 'tiger' || winnerChoice === 'tie'}
+                  size="compact"
+                  sideLabel="Tiger"
+                />
               )}
             </div>
 
             {/* Top Victors Divider */}
-            <div className="flex items-center justify-center gap-2 px-4 mt-1">
+            <div className="flex items-center justify-center gap-2 px-4">
               <span className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#FDE047]/65" />
-              <span className="text-[11px] font-bold text-[#FEF3C7]">
+              <span className="text-[10px] font-bold text-[#FEF3C7]">
                 The top victors of this round
               </span>
               <span className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#FDE047]/65" />
             </div>
 
             {/* Top Victors Row */}
-            <div className="px-3 py-3 flex items-end justify-center gap-4">
+            <div className="px-3 py-2 flex items-end justify-center gap-4">
               {podiumWinners.length === 0 ? (
-                <span className="text-[11px] text-[#FEF3C7]/70 py-2">
+                <span className="text-[10px] text-[#FEF3C7]/70 py-1.5">
                   No winning bets this round
                 </span>
               ) : (
@@ -1316,7 +1267,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
                   <div key={`${w.displayName}-${idx}`} className="flex flex-col items-center w-20">
                     <div className="relative">
                       <Crown
-                        className={`w-5 h-5 mx-auto -mb-1 drop-shadow ${
+                        className={`w-4 h-4 mx-auto -mb-1 drop-shadow ${
                           idx === 0
                             ? 'text-[#FDE047]'
                             : idx === 1
@@ -1336,7 +1287,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
                         <SafeCircleAvatar
                           src={w.avatarUrl}
                           name={w.displayName}
-                          className={idx === 0 ? 'w-11 h-11' : 'w-9 h-9'}
+                          className={idx === 0 ? 'w-9 h-9' : 'w-8 h-8'}
                         />
                       </div>
                     </div>
@@ -1349,7 +1300,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
                     >
                       {w.displayName}
                     </span>
-                    <div className="mt-1 text-[10px] font-black text-[#FDE047] font-mono-num">
+                    <div className="mt-0.5 text-[10px] font-black text-[#FDE047] font-mono-num">
                       Win {formatCompactCoins(w.payout)}
                     </div>
                   </div>
@@ -1358,14 +1309,14 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
             </div>
 
             {/* Footer: My Bet & My Win */}
-            <div className="px-3 py-2 bg-[#230303]/90 border-t border-[#FDE047]/40 flex items-center justify-between gap-2">
+            <div className="px-3 py-1.5 bg-[#230303]/90 border-t border-[#FDE047]/40 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="p-[1.5px] rounded-full bg-[#FDE047]">
-                  <SafeCircleAvatar src={selfAvatar} name={selfName} className="w-8 h-8" />
+                  <SafeCircleAvatar src={selfAvatar} name={selfName} className="w-7 h-7" />
                 </div>
                 <span className="text-xs font-bold text-white truncate">{selfName}</span>
               </div>
-              <div className="flex flex-col items-end text-[11px] font-black font-mono-num shrink-0">
+              <div className="flex items-center gap-3 text-[11px] font-black font-mono-num shrink-0">
                 <span className="text-[#FDE68A]">Bet {formatCompactCoins(myTotalStake)}</span>
                 <span className={myTotalPayout > 0 ? 'text-[#4ADE80]' : 'text-white/80'}>
                   Win {formatCompactCoins(myTotalPayout)}
