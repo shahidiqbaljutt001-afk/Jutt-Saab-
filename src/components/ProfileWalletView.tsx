@@ -92,22 +92,64 @@ export const ProfileWalletView: React.FC<ProfileWalletViewProps> = ({
   const avatarFileRef = useRef<HTMLInputElement | null>(null);
 
   const dec = { ...DEFAULT_USER_DECORATIONS, ...(user.decorations || {}) };
+  const safeOwnCoins = Number(user?.coins ?? 0) || 0;
+  const safeExchangeCoins = Number(user?.exchangeCoins ?? 0) || 0;
+  const safeGiftsReceived = Number(user?.giftsReceivedValue ?? 0) || 0;
+  const safeDailyReward = Number(dailyRewardAmount ?? 0) || 0;
+  const safeAvatarUrl = avatarUrl || '';
 
   const loadWallet = async () => {
     try {
       const data = await fetchWallet();
-      setCanClaimDaily(data.canClaimDaily);
-      setDailyRewardAmount(data.dailyRewardAmount);
-      setDailyRewardEnabled(data.dailyRewardEnabled);
-      setHistory(data.history);
-      if (data.exchangeSettings) {
-        setExchangeSettings(data.exchangeSettings);
+      const raw = data as unknown as Record<string, unknown>;
+      setCanClaimDaily(Boolean(data?.canClaimDaily));
+      setDailyRewardAmount(
+        typeof data?.dailyRewardAmount === 'number' && Number.isFinite(data.dailyRewardAmount)
+          ? data.dailyRewardAmount
+          : 1000000
+      );
+      setDailyRewardEnabled(
+        typeof data?.dailyRewardEnabled === 'boolean' ? data.dailyRewardEnabled : true
+      );
+      setHistory(Array.isArray(data?.history) ? data.history : []);
+      if (data?.exchangeSettings && typeof data.exchangeSettings === 'object') {
+        const es = data.exchangeSettings;
+        setExchangeSettings({
+          ...DEFAULT_COIN_EXCHANGE_SETTINGS,
+          ...es,
+          enabled:
+            typeof es.enabled === 'boolean'
+              ? es.enabled
+              : DEFAULT_COIN_EXCHANGE_SETTINGS.enabled,
+          rateFromCoins:
+            typeof es.rateFromCoins === 'number' && Number.isFinite(es.rateFromCoins)
+              ? es.rateFromCoins
+              : DEFAULT_COIN_EXCHANGE_SETTINGS.rateFromCoins,
+          rateToExchangeCoins:
+            typeof es.rateToExchangeCoins === 'number' && Number.isFinite(es.rateToExchangeCoins)
+              ? es.rateToExchangeCoins
+              : DEFAULT_COIN_EXCHANGE_SETTINGS.rateToExchangeCoins,
+          minExchangeAmount:
+            typeof es.minExchangeAmount === 'number' && Number.isFinite(es.minExchangeAmount)
+              ? es.minExchangeAmount
+              : DEFAULT_COIN_EXCHANGE_SETTINGS.minExchangeAmount,
+        });
       }
-      if (Array.isArray(data.exchangeHistory)) {
+      if (Array.isArray(data?.exchangeHistory)) {
         setExchangeHistory(data.exchangeHistory);
       }
-      if (data.ownCoins !== user.coins || data.exchangeCoins !== (user.exchangeCoins || 0)) {
-        onUserUpdated({ ...user, coins: data.ownCoins, exchangeCoins: data.exchangeCoins });
+      const nextOwnCoins =
+        typeof data?.ownCoins === 'number' && Number.isFinite(data.ownCoins)
+          ? data.ownCoins
+          : typeof raw?.coins === 'number' && Number.isFinite(raw.coins)
+            ? raw.coins
+            : safeOwnCoins;
+      const nextExchangeCoins =
+        typeof data?.exchangeCoins === 'number' && Number.isFinite(data.exchangeCoins)
+          ? data.exchangeCoins
+          : safeExchangeCoins;
+      if (nextOwnCoins !== safeOwnCoins || nextExchangeCoins !== safeExchangeCoins) {
+        onUserUpdated({ ...user, coins: nextOwnCoins, exchangeCoins: nextExchangeCoins });
       }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to load your wallet.');
@@ -137,9 +179,15 @@ export const ProfileWalletView: React.FC<ProfileWalletViewProps> = ({
     setClaiming(true);
     try {
       const res = await claimDailyBonus();
-      onUserUpdated(res.user);
+      if (res?.user) {
+        onUserUpdated({
+          ...res.user,
+          coins: Number(res.user.coins ?? safeOwnCoins) || 0,
+          exchangeCoins: Number(res.user.exchangeCoins ?? safeExchangeCoins) || 0,
+        });
+      }
       setCanClaimDaily(false);
-      onNotify(`Claimed +${res.awarded.toLocaleString()} Royal Coins!`);
+      onNotify(`Claimed +${Number(res?.awarded ?? 0).toLocaleString()} Royal Coins!`);
       loadWallet();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Unable to claim daily bonus');
@@ -205,16 +253,16 @@ export const ProfileWalletView: React.FC<ProfileWalletViewProps> = ({
             </div>
             <div className="flex flex-wrap items-center gap-4 mt-2 text-xs font-mono-num">
               <span className="text-[#F3CF65] inline-flex items-center gap-1">
-                <Coins className="w-3.5 h-3.5" /> {user.coins.toLocaleString()} own coins
+                <Coins className="w-3.5 h-3.5" /> {safeOwnCoins.toLocaleString()} own coins
               </span>
               <span className="text-emerald-300 inline-flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" /> {(user.exchangeCoins ?? 0).toLocaleString()} exchange
+                <Sparkles className="w-3.5 h-3.5" /> {safeExchangeCoins.toLocaleString()} exchange
               </span>
               <span className="text-[#E9D5FF] inline-flex items-center gap-1">
-                <Trophy className="w-3.5 h-3.5" /> {user.wins} wins
+                <Trophy className="w-3.5 h-3.5" /> {user.wins ?? 0} wins
               </span>
               <span className="text-[#FDE68A] inline-flex items-center gap-1">
-                <Gift className="w-3.5 h-3.5" /> {user.giftsReceivedValue.toLocaleString()} gifted
+                <Gift className="w-3.5 h-3.5" /> {safeGiftsReceived.toLocaleString()} gifted
               </span>
             </div>
           </div>
@@ -254,12 +302,21 @@ export const ProfileWalletView: React.FC<ProfileWalletViewProps> = ({
             exchangeSettings={exchangeSettings}
             exchangeHistory={exchangeHistory}
             onExchangeCompleted={(payload) => {
-              onUserUpdated(payload.user);
-              setExchangeSettings(payload.exchangeSettings);
-              setExchangeHistory(payload.exchangeHistory);
+              if (payload?.user) onUserUpdated(payload.user);
+              if (payload?.exchangeSettings) {
+                setExchangeSettings({
+                  ...DEFAULT_COIN_EXCHANGE_SETTINGS,
+                  ...payload.exchangeSettings,
+                });
+              }
+              if (Array.isArray(payload?.exchangeHistory)) {
+                setExchangeHistory(payload.exchangeHistory);
+              }
               void loadWallet();
             }}
-            onSettingsUpdated={(cfg) => setExchangeSettings(cfg)}
+            onSettingsUpdated={(cfg) =>
+              setExchangeSettings({ ...DEFAULT_COIN_EXCHANGE_SETTINGS, ...(cfg || {}) })
+            }
             onNotify={onNotify}
           />
         </>
@@ -340,16 +397,16 @@ export const ProfileWalletView: React.FC<ProfileWalletViewProps> = ({
             </div>
 
             <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
-              {(avatarUrl.startsWith('data:image/') ||
-                avatarUrl.startsWith('/api/')) && (
+              {(safeAvatarUrl.startsWith('data:image/') ||
+                safeAvatarUrl.startsWith('/api/')) && (
                 <button
                   type="button"
-                  onClick={() => setAvatarUrl(avatarUrl)}
+                  onClick={() => setAvatarUrl(safeAvatarUrl)}
                   className="p-1 rounded-xl border border-[#D4AF37] bg-[#D4AF37]/15 relative"
                   title="Your Gallery Photo"
                 >
                   <img
-                    src={avatarUrl || AVATAR_OPTIONS[0].url}
+                    src={safeAvatarUrl || AVATAR_OPTIONS[0].url}
                     alt="My Gallery Photo"
                     referrerPolicy="no-referrer"
                     className="w-full aspect-square rounded-lg object-cover"
@@ -365,7 +422,7 @@ export const ProfileWalletView: React.FC<ProfileWalletViewProps> = ({
                   type="button"
                   onClick={() => setAvatarUrl(opt.url)}
                   className={`p-1 rounded-xl border ${
-                    avatarUrl === opt.url ? 'border-[#D4AF37] bg-[#D4AF37]/15' : 'border-white/10 opacity-75 hover:opacity-100'
+                    safeAvatarUrl === opt.url ? 'border-[#D4AF37] bg-[#D4AF37]/15' : 'border-white/10 opacity-75 hover:opacity-100'
                   }`}
                 >
                   <img
@@ -408,7 +465,7 @@ export const ProfileWalletView: React.FC<ProfileWalletViewProps> = ({
               {!dailyRewardEnabled
                 ? 'Paused'
                 : canClaimDaily
-                  ? `Claim +${dailyRewardAmount.toLocaleString()}`
+                  ? `Claim +${safeDailyReward.toLocaleString()}`
                   : 'Claimed Today'}
             </button>
           </div>
@@ -417,23 +474,31 @@ export const ProfileWalletView: React.FC<ProfileWalletViewProps> = ({
             {history.length === 0 ? (
               <p className="text-xs text-[#8E83A8] py-6 text-center">No coin transactions yet.</p>
             ) : (
-              history.map((item) => (
-                <div key={item.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
-                  <div className="min-w-0">
-                    <div className="text-white truncate">{item.reason}</div>
-                    <div className="text-[11px] text-[#685F80] font-mono-num">
-                      {new Date(item.createdAt).toLocaleString()}
+              history.map((item, idx) => {
+                const itemAmount = Number(item?.amount ?? 0) || 0;
+                const itemDate = item?.createdAt ? new Date(item.createdAt) : null;
+                const itemDateLabel =
+                  itemDate && !Number.isNaN(itemDate.getTime())
+                    ? itemDate.toLocaleString()
+                    : (item?.createdAt || '');
+                return (
+                  <div key={item?.id || idx} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <div className="text-white truncate">{item?.reason || 'Coin transaction'}</div>
+                      <div className="text-[11px] text-[#685F80] font-mono-num">
+                        {itemDateLabel}
+                      </div>
                     </div>
+                    <span
+                      className={`font-mono-num font-bold whitespace-nowrap ${
+                        itemAmount >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {itemAmount >= 0 ? `+${itemAmount.toLocaleString()}` : itemAmount.toLocaleString()}
+                    </span>
                   </div>
-                  <span
-                    className={`font-mono-num font-bold whitespace-nowrap ${
-                      item.amount >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                    }`}
-                  >
-                    {item.amount >= 0 ? `+${item.amount.toLocaleString()}` : item.amount.toLocaleString()}
-                  </span>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
