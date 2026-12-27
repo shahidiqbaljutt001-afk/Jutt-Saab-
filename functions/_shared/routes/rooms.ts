@@ -5,6 +5,7 @@ import {
   canEditRoomSettings,
   formatDbRoomSummary,
   generateUniqueRoomNumber,
+  getAppSetting,
   getResolvedGiftCatalog,
   getUserById,
   hasPermission,
@@ -17,6 +18,7 @@ import {
   normalizeRoomThemeId,
   parseJsonStringArray,
   parseRoomEntryPolicy,
+  setAppSetting,
   type DbRoomRow,
 } from '../dbHelpers.ts';
 import { ALLOWED_IMAGE_EXTS, detectImageExt, putR2Buffer, readUploadBytes } from '../r2.ts';
@@ -395,12 +397,29 @@ export async function handleRoomsRoutes(
     return jsonResponse({ url: up.url, title: filename }, 201);
   }
 
-  // Live Room State GET & Action POST (Cloudflare Pages serverless live rooms)
+  // Live Room State GET & Action POST (Cloudflare Pages serverless live rooms + WebRTC signaling)
   const liveParams = matchPath(pathname, '/api/rooms/:id/live');
   if (liveParams && method === 'GET') {
     const room = await env.DB.prepare('SELECT * FROM rooms WHERE id = ?').bind(liveParams.id).first<DbRoomRow>();
     if (!room) return errorResponse('Room not found.', 404);
-    return jsonResponse(await buildLiveRoomPayload(env, room));
+    const payload = await buildLiveRoomPayload(env, room);
+    const caller = await resolveAuthUser(request, env);
+    let rtcSignals: Array<Record<string, unknown>> = [];
+    if (caller) {
+      const sigKey = `rtc_sig_${room.id}_${caller.id}`;
+      try {
+        const raw = await getAppSetting(env, sigKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Array<Record<string, unknown> & { ts?: number }>;
+          const cutoff = Date.now() - 25_000;
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            rtcSignals = parsed.filter((s) => typeof s.ts !== 'number' || s.ts >= cutoff);
+            await setAppSetting(env, sigKey, '[]');
+          }
+        }
+      } catch {}
+    }
+    return jsonResponse({ ...payload, rtcSignals });
   }
 
   const actionParams = matchPath(pathname, '/api/rooms/:id/action');
@@ -411,6 +430,46 @@ export async function handleRoomsRoutes(
     const room = await env.DB.prepare('SELECT * FROM rooms WHERE id = ?').bind(actionParams.id).first<DbRoomRow>();
     if (!room) return errorResponse('Room not found.', 404);
     const body = await readJsonBody<Record<string, unknown>>(request);
+    const actionType = String(body.type || '');
+
+    if (
+      actionType === 'rtc:offer' ||
+      actionType === 'rtc:answer' ||
+      actionType === 'rtc:ice' ||
+      actionType === 'rtc:renegotiate'
+    ) {
+      const targetUserId = typeof body.targetUserId === 'string' ? body.targetUserId : '';
+      if (targetUserId && targetUserId !== user.id) {
+        const sigKey = `rtc_sig_${room.id}_${targetUserId}`;
+        let existing: Array<Record<string, unknown> & { ts?: number }> = [];
+        try {
+          const raw = await getAppSetting(env, sigKey);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) existing = parsed;
+          }
+        } catch {}
+        const cutoff = Date.now() - 25_000;
+        const filtered = existing.filter((s) => typeof s.ts !== 'number' || s.ts >= cutoff);
+        const sig: Record<string, unknown> = {
+          type: actionType,
+          fromUserId: user.id,
+          userId: user.id,
+          targetUserId,
+          ts: Date.now(),
+        };
+        if (body.sdp !== undefined) sig.sdp = body.sdp;
+        if (body.candidate !== undefined) sig.candidate = body.candidate;
+        filtered.push(sig);
+        await setAppSetting(env, sigKey, JSON.stringify(filtered.slice(-60)));
+      }
+      return jsonResponse({ ok: true });
+    }
+
+    if (actionType === 'voice:speaking') {
+      return jsonResponse({ ok: true });
+    }
+
     const state = await buildLiveRoomPayload(env, room);
     const members = [...state.members];
     const lockedSeats = new Set<number>(state.lockedSeats);
@@ -450,7 +509,6 @@ export async function handleRoomsRoutes(
       return m;
     };
 
-    const actionType = String(body.type || '');
     if (actionType === 'room:join') {
       ensureMember();
     } else if (actionType === 'room:leave') {
@@ -469,6 +527,7 @@ export async function handleRoomsRoutes(
         return errorResponse('That mic seat is already occupied.', 409);
       }
       m.seatIndex = seatIndex;
+      if (typeof body.isMuted === 'boolean') m.isMuted = body.isMuted;
     } else if (actionType === 'seat:leave') {
       const m = ensureMember();
       m.seatIndex = null;
