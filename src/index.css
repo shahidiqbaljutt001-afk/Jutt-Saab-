@@ -32,16 +32,35 @@
     overflow-x: clip;
   }
 
-  html:has(.voice-room-locked),
-  body:has(.voice-room-locked) {
-    height: 100dvh;
-    min-height: 100dvh;
-    max-height: 100dvh;
+  html:has(main.min-h-0.flex-col .overscroll-none),
+  body:has(main.min-h-0.flex-col .overscroll-none) {
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    max-height: 100dvh !important;
     overflow: hidden !important;
     overscroll-behavior: none !important;
   }
 
-  .voice-room-locked .overflow-y-auto {
+  #root:has(main.min-h-0.flex-col .overscroll-none),
+  #root:has(main.min-h-0.flex-col .overscroll-none) > div {
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    max-height: 100dvh !important;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+  }
+
+  main.min-h-0.flex-col:has(.overscroll-none) > div.relative {
+    position: fixed !important;
+    inset: 0 !important;
+    z-index: 20 !important;
+    height: 100dvh !important;
+    width: 100% !important;
+    overflow: hidden !important;
+    overscroll-behavior: none !important;
+  }
+
+  main.min-h-0.flex-col .overflow-y-auto {
     overscroll-behavior-y: contain;
   }
 
@@ -54,14 +73,14 @@
 }
 
 @media (max-width: 767px) {
-  html.keyboard-open .fixed.inset-0:not(.voice-room-locked) {
+  html.keyboard-open .fixed.inset-0 {
     align-items: flex-start !important;
     padding-top: 0.75rem !important;
     padding-bottom: 42dvh !important;
     overflow-y: auto !important;
   }
 
-  html.keyboard-open .fixed.inset-0:not(.voice-room-locked) > div {
+  html.keyboard-open .fixed.inset-0 > div {
     max-height: 55dvh !important;
   }
 }
