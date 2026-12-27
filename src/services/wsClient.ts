@@ -92,7 +92,15 @@ export class RoyalWsClient {
       if (!res.ok) return;
       const data = (await res.json()) as Record<string, unknown>;
       if (data && data.roomId) {
+        const rtcSignals = Array.isArray(data.rtcSignals)
+          ? (data.rtcSignals as Array<Record<string, unknown>>)
+          : [];
         this.handlers.forEach((fn) => fn(data));
+        for (const sig of rtcSignals) {
+          if (sig && typeof sig.type === 'string') {
+            this.handlers.forEach((fn) => fn(sig));
+          }
+        }
       }
     } catch {
       // ignore transient poll failures
@@ -104,7 +112,7 @@ export class RoyalWsClient {
     void this.pollRoomStateOnce();
     this.pollTimer = window.setInterval(() => {
       void this.pollRoomStateOnce();
-    }, 2200);
+    }, 1000);
   }
 
   private stopHttpPolling() {
@@ -144,6 +152,7 @@ export class RoyalWsClient {
       if (!raw) continue;
       try {
         const parsed = JSON.parse(raw) as Record<string, unknown>;
+        if (parsed.type === 'voice:speaking') continue;
         void this.sendViaHttp(parsed);
       } catch {}
     }
@@ -166,6 +175,7 @@ export class RoyalWsClient {
 
   public send(payload: Record<string, unknown>) {
     if (this.httpFallbackMode) {
+      if (payload.type === 'voice:speaking') return;
       void this.sendViaHttp(payload);
       return;
     }
