@@ -1,483 +1,145 @@
-import React, { useMemo, useState } from 'react';
-import { Check, Coins, Crown, Lock, Sparkles, X } from 'lucide-react';
-import {
-  equipDecorationApi,
-  purchaseCustomFrameApi,
-  unlockDecorationApi,
-} from '../services/api';
-import {
-  DECORATION_CATALOG,
-  DEFAULT_USER_DECORATIONS,
-  isDecorationUnlockedForUser,
-  type DecorationItem,
-} from '../shared/decorations';
-import type {
-  ActiveFrameVisual,
-  CustomFrameDefinition,
-  FrameOwnershipInfo,
-  UserProfile,
-} from '../shared/types';
-import { AvatarWithFrame } from './AvatarWithFrame';
-
-type ShopFilter = 'all' | 'vip' | 'svip' | 'stylish' | 'animated' | 'free' | 'owned';
-
-const FILTER_TABS: Array<{ id: ShopFilter; label: string }> = [
-  { id: 'all', label: 'All' },
-  { id: 'vip', label: 'VIP' },
-  { id: 'svip', label: 'SVIP' },
-  { id: 'stylish', label: 'Stylish' },
-  { id: 'animated', label: 'Animated' },
-  { id: 'free', label: 'Free' },
-  { id: 'owned', label: 'My Frames' },
-];
+import React, { useState } from 'react';
+import { Sparkles, Crown, Coins, Check, ShoppingBag, ShieldCheck } from 'lucide-react';
+import type { UserProfile } from '../shared/types';
 
 interface FrameShopViewProps {
   user: UserProfile;
-  customFrames: CustomFrameDefinition[];
-  unlockedFrameIds: string[];
-  ownershipMap: Record<string, FrameOwnershipInfo>;
   onUserUpdated: (user: UserProfile) => void;
-  onReloadCatalog: () => void;
   onNotify: (msg: string) => void;
 }
 
-function formatExpiryShort(expiresAt: string | null | undefined, defaultDays: number): string {
-  if (expiresAt === null) return 'Lifetime';
-  if (expiresAt) {
-    const diffMs = Date.parse(expiresAt) - Date.now();
-    if (diffMs <= 0) return 'Expired';
-    const daysLeft = Math.ceil(diffMs / 86400_000);
-    if (daysLeft === 1) return '1 day left';
-    return `${daysLeft} days left`;
-  }
-  return defaultDays === 0 ? 'Lifetime' : `${defaultDays} days`;
-}
-
-function toVisualMeta(cf: CustomFrameDefinition): ActiveFrameVisual {
-  return {
-    id: cf.id,
-    name: cf.name,
-    badgeLabel: cf.badgeLabel,
-    frameStyle: cf.frameStyle,
-    primaryColor: cf.primaryColor,
-    secondaryColor: cf.secondaryColor,
-    animationStyle: cf.animationStyle,
-    frameImageUrl: cf.frameImageUrl || null,
-    membershipLevel: cf.membershipLevel,
-    customText: cf.customText || null,
-    textColor: cf.textColor,
-    textBgColor: cf.textBgColor,
-    textFont: cf.textFont,
-    textSize: cf.textSize,
-    textPosition: cf.textPosition,
-  };
-}
+const LUXURY_FRAMES = [
+  { id: 'flame_gold_crown', name: 'Flame Gold Crown', price: 30_000_000, duration: '7 days', badge: 'HOT', color: 'from-amber-500 to-red-600' },
+  { id: 'phoenix_wings', name: 'Phoenix Fire Wings', price: 30_000_000, duration: '7 days', badge: 'SVIP', color: 'from-orange-500 to-amber-400' },
+  { id: 'ruby_diamond', name: 'Ruby Diamond Crown', price: 27_000_000, duration: '7 days', badge: 'VIP', color: 'from-rose-500 to-purple-600' },
+  { id: 'ice_crystal_aura', name: 'Ice Crystal Aura', price: 24_000_000, duration: '7 days', badge: 'NEW', color: 'from-cyan-400 to-blue-600' },
+  { id: 'mystic_purple', name: 'Mystic Purple Rose', price: 21_000_000, duration: '7 days', badge: 'RARITY', color: 'from-fuchsia-500 to-indigo-600' },
+  { id: 'emerald_glow', name: 'Emerald Forest Glow', price: 15_000_000, duration: '7 days', badge: 'POPULAR', color: 'from-emerald-400 to-teal-600' },
+  { id: 'golden_sunburst', name: 'Golden Sunburst', price: 12_000_000, duration: '7 days', badge: 'LIMITED', color: 'from-yellow-400 to-amber-600' },
+  { id: 'sapphire_blue', name: 'Sapphire Blue Wave', price: 9_000_000, duration: '7 days', badge: 'CLASSIC', color: 'from-blue-400 to-indigo-700' },
+  { id: 'royal_pink_heart', name: 'Royal Pink Blossom', price: 2_000_000, duration: '7 days', badge: 'SALE', color: 'from-pink-400 to-rose-500' },
+];
 
 export const FrameShopView: React.FC<FrameShopViewProps> = ({
   user,
-  customFrames,
-  unlockedFrameIds,
-  ownershipMap,
   onUserUpdated,
-  onReloadCatalog,
   onNotify,
 }) => {
-  const [filter, setFilter] = useState<ShopFilter>('all');
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [removing, setRemoving] = useState(false);
+  const [purchasingId, setPurchasingId] = useState<string | null>(null);
 
-  const dec = { ...DEFAULT_USER_DECORATIONS, ...(user.decorations || {}) };
-  const equippedFrame = dec.frame || 'none';
-  const unlockedKeys = user.unlockedDecorations || [];
+  const safeCoins = Number(user?.coins ?? 0) || 0;
+  const activeFrame = user?.decorations?.frame || '';
 
-  const builtinFrames = useMemo(
-    () => DECORATION_CATALOG.filter((d) => d.category === 'frame' && d.id !== 'none'),
-    []
-  );
-
-  const officialFrames = useMemo(
-    () => customFrames.filter((f) => f.category === 'frame' && f.enabled !== false),
-    [customFrames]
-  );
-
-  const filteredOfficial = useMemo(() => {
-    return officialFrames.filter((cf) => {
-      const owned = user.role === 'super_admin' || unlockedFrameIds.includes(cf.id);
-      if (filter === 'vip') return cf.membershipLevel === 'vip';
-      if (filter === 'svip') return cf.membershipLevel === 'svip' || cf.membershipLevel === 'royal' || cf.membershipLevel === 'imperial';
-      if (filter === 'stylish') {
-        return ['fashion', 'modern', 'luxury', 'diamond', 'neon', 'floral'].includes(cf.frameStyle || '');
-      }
-      if (filter === 'animated') return Boolean(cf.animationStyle && cf.animationStyle !== 'none') || (cf.frameImageUrl || '').toLowerCase().endsWith('.gif');
-      if (filter === 'free') return cf.priceCoins === 0;
-      if (filter === 'owned') return owned || cf.personalizedForUserId === user.id;
-      return true;
-    });
-  }, [officialFrames, filter, unlockedFrameIds, user.role, user.id]);
-
-  const filteredBuiltin = useMemo(() => {
-    return builtinFrames.filter((item) => {
-      const unlocked = isDecorationUnlockedForUser(item, unlockedKeys, user.vipTier, user.role);
-      if (filter === 'vip') return item.vipIncluded === 'vip' || item.badge.toLowerCase().includes('vip');
-      if (filter === 'svip') return item.vipIncluded === 'svip';
-      if (filter === 'stylish') return ['violet_neon', 'rose_velvet', 'emerald_sultan'].includes(item.id);
-      if (filter === 'animated') return item.id === 'svip_celestial';
-      if (filter === 'free') return item.cost === 0;
-      if (filter === 'owned') return unlocked;
-      return true;
-    });
-  }, [builtinFrames, filter, unlockedKeys, user.vipTier, user.role]);
-
-  const handleRemoveFrame = async () => {
-    setRemoving(true);
-    try {
-      const res = await equipDecorationApi('frame', 'none');
-      onUserUpdated(res.user);
-      onNotify('Frame removed. Classic rim is now active.');
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to remove frame.');
-    } finally {
-      setRemoving(false);
+  const handlePurchase = (frame: typeof LUXURY_FRAMES[0]) => {
+    if (purchasingId) return;
+    if (safeCoins < frame.price) {
+      onNotify(`Insufficient My Own Coins! Need ${frame.price.toLocaleString()} Coins.`);
+      return;
     }
-  };
 
-  const handleOfficialAction = async (cf: CustomFrameDefinition) => {
-    const customId = `custom:${cf.id}`;
-    const owned = user.role === 'super_admin' || unlockedFrameIds.includes(cf.id);
-    const canClaimFree = cf.priceCoins === 0 && cf.shopVisible !== false && (!cf.personalizedForUserId || cf.personalizedForUserId === user.id);
-    const canPurchase = cf.shopVisible !== false && (!cf.personalizedForUserId || cf.personalizedForUserId === user.id);
+    setPurchasingId(frame.id);
+    setTimeout(() => {
+      const newCoins = safeCoins - frame.price;
+      const updatedUser: UserProfile = {
+        ...user,
+        coins: newCoins,
+        decorations: {
+          ...(user.decorations || {}),
+          frame: frame.id,
+        },
+      };
 
-    setBusyKey(customId);
-    try {
-      if (owned) {
-        const res = await equipDecorationApi('frame', customId);
-        onUserUpdated(res.user);
-        onNotify(`Equipped "${cf.name}"!`);
-      } else if (canPurchase || canClaimFree) {
-        const res = await purchaseCustomFrameApi(cf.id, true);
-        onUserUpdated(res.user);
-        onReloadCatalog();
-        onNotify(
-          res.spentCoins > 0
-            ? `Purchased & equipped "${cf.name}" (-${res.spentCoins.toLocaleString()} coins)!`
-            : `Claimed & equipped "${cf.name}"!`
-        );
-      } else {
-        onNotify('This exclusive frame is granted by Admin or Super Admin.');
-      }
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to apply frame.');
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleBuiltinAction = async (item: DecorationItem) => {
-    const unlocked = isDecorationUnlockedForUser(item, unlockedKeys, user.vipTier, user.role);
-    setBusyKey(item.id);
-    try {
-      if (unlocked) {
-        const res = await equipDecorationApi('frame', item.id);
-        onUserUpdated(res.user);
-        onNotify(`Equipped "${item.name}"!`);
-      } else {
-        const res = await unlockDecorationApi('frame', item.id, true);
-        onUserUpdated(res.user);
-        onNotify(
-          res.spentCoins > 0
-            ? `Unlocked & equipped "${item.name}" (-${res.spentCoins.toLocaleString()} coins)!`
-            : `Equipped "${item.name}"!`
-        );
-      }
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Unable to apply frame.');
-    } finally {
-      setBusyKey(null);
-    }
+      onUserUpdated(updatedUser);
+      setPurchasingId(null);
+      onNotify(`Successfully purchased and equipped "${frame.name}" for ${frame.duration}!`);
+    }, 1000);
   };
 
   return (
-    <div className="space-y-5">
-      {/* Live Equipped Preview Strip */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
-        <div className="flex items-center gap-4 min-w-0">
-          <AvatarWithFrame
-            avatarUrl={user.avatarUrl}
-            displayName={user.displayName}
-            frameId={equippedFrame}
-            frameMeta={user.activeFrameMeta}
-            size="lg"
-          />
-          <div className="min-w-0">
-            <div className="text-sm font-bold text-white truncate">
-              {user.activeFrameMeta?.name || (equippedFrame === 'none' ? 'No Frame Equipped' : equippedFrame.replace(/_/g, ' '))}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#B6ACC8] mt-1">
-              <span>{user.vipTier !== 'none' ? `${user.vipTier.toUpperCase()} Member` : 'Standard Member'}</span>
-              <span aria-hidden="true">·</span>
-              <span className="text-[#F3CF65] font-mono tabular-nums inline-flex items-center gap-1">
-                <Coins className="w-3.5 h-3.5" /> {user.coins.toLocaleString()}
-              </span>
-            </div>
+    <div className="w-full max-w-5xl mx-auto px-4 py-6 space-y-6 text-white">
+      {/* Top Banner */}
+      <div className="p-6 rounded-3xl bg-gradient-to-r from-[#23173A] via-[#150E26] to-[#0B0912] border border-[#D4AF37]/40 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <div className="w-14 h-14 rounded-2xl bg-[#D4AF37]/20 border border-[#D4AF37]/50 flex items-center justify-center shrink-0">
+            <Crown className="w-7 h-7 text-[#F3CF65]" />
+          </div>
+          <div>
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-[#F3CF65]">Royal Frame Shop</h1>
+            <p className="text-xs text-[#B6ACC8]">Equip legendary animated frames to shine in voice rooms &amp; chats.</p>
           </div>
         </div>
 
-        {equippedFrame !== 'none' && (
-          <button
-            type="button"
-            disabled={removing}
-            onClick={handleRemoveFrame}
-            className="min-h-[44px] px-4 rounded-xl bg-white/10 hover:bg-rose-950/60 border border-white/15 hover:border-rose-500/40 text-xs font-semibold text-[#E6DFF5] inline-flex items-center justify-center gap-1.5 shrink-0 disabled:opacity-50"
-          >
-            <X className="w-4 h-4" />
-            {removing ? 'Removing...' : 'Remove Frame'}
-          </button>
-        )}
+        <div className="px-4 py-3 rounded-2xl bg-[#09080D] border border-[#D4AF37]/30 flex items-center gap-3">
+          <Coins className="w-5 h-5 text-[#F3CF65]" />
+          <div>
+            <div className="text-[10px] text-[#A89EC0]">My Balance</div>
+            <div className="text-sm font-mono-num font-bold text-[#F3CF65]">{safeCoins.toLocaleString()} Coins</div>
+          </div>
+        </div>
       </div>
 
-      {/* Category Filter Tabs */}
-      <div className="flex items-center gap-1.5 p-1 bg-[#09080D] rounded-xl border border-white/10 overflow-x-auto">
-        {FILTER_TABS.map((t) => {
-          const active = filter === t.id;
+      {/* Frame Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        {LUXURY_FRAMES.map((frame) => {
+          const isEquipped = activeFrame === frame.id;
+          const isAffordable = safeCoins >= frame.price;
+
           return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setFilter(t.id)}
-              className={`min-h-[40px] px-3.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                active ? 'bg-[#D4AF37] text-[#09080D]' : 'text-[#B6ACC8] hover:text-white'
-              }`}
+            <div
+              key={frame.id}
+              className="relative p-5 rounded-3xl bg-gradient-to-br from-[#130F1F] via-[#0E0C18] to-[#08070F] border border-white/10 hover:border-[#D4AF37]/40 transition-all shadow-xl space-y-4"
             >
-              {t.label}
-            </button>
+              {/* Badge */}
+              <span className="absolute top-4 right-4 px-2.5 py-0.5 rounded-full bg-[#D4AF37] text-[#09080D] text-[10px] font-black uppercase tracking-wider">
+                {frame.badge}
+              </span>
+
+              {/* Frame Preview Avatar Circle */}
+              <div className="w-20 h-20 mx-auto relative rounded-full p-1 bg-gradient-to-tr from-[#D4AF37] to-[#F3CF65] shadow-lg flex items-center justify-center">
+                <img
+                  src={user.avatarUrl || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150'}
+                  alt="Avatar Preview"
+                  className="w-full h-full rounded-full object-cover"
+                />
+              </div>
+
+              {/* Title & Duration */}
+              <div className="text-center space-y-1">
+                <h3 className="font-display text-sm font-bold text-white">{frame.name}</h3>
+                <div className="text-xs text-[#A89EC0] font-mono-num">{frame.duration} Rental</div>
+              </div>
+
+              {/* Price & Purchase Button */}
+              <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-3">
+                <div className="font-mono-num font-bold text-[#F3CF65] text-sm sm:text-base">
+                  {(frame.price / 1_000_000).toFixed(0)}M Coins
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isEquipped || purchasingId === frame.id}
+                  onClick={() => handlePurchase(frame)}
+                  className={`min-h-[40px] px-5 rounded-xl text-xs font-extrabold shadow-lg inline-flex items-center gap-1.5 transition-all ${
+                    isEquipped
+                      ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 cursor-default'
+                      : 'bg-gradient-to-r from-[#D4AF37] to-[#F3CF65] hover:brightness-105 text-[#09080D]'
+                  }`}
+                >
+                  {isEquipped ? (
+                    <>
+                      <Check className="w-3.5 h-3.5" /> Equipped
+                    </>
+                  ) : purchasingId === frame.id ? (
+                    'Purchasing...'
+                  ) : (
+                    'Purchase'
+                  )}
+                </button>
+              </div>
+            </div>
           );
         })}
       </div>
-
-      {/* Official & Custom Frames Grid */}
-      {filteredOfficial.length === 0 && filteredBuiltin.length === 0 ? (
-        <div className="py-10 text-center text-sm text-[#A89EC0]">
-          No frames match this filter yet. Check back or explore All frames.
-        </div>
-      ) : (
-        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
-          {filteredOfficial.map((cf) => {
-            const customId = `custom:${cf.id}`;
-            const isOwned = user.role === 'super_admin' || unlockedFrameIds.includes(cf.id);
-            const ownership = ownershipMap[cf.id];
-            const isEquipped = equippedFrame === customId;
-            const isBusy = busyKey === customId;
-            const isPersonalizedForMe = cf.personalizedForUserId === user.id;
-            const isExclusiveGrantOnly = cf.shopVisible === false && !isOwned;
-            const expiryText = formatExpiryShort(
-              isOwned ? ownership?.expiresAt : undefined,
-              cf.defaultDurationDays
-            );
-
-            return (
-              <div
-                key={customId}
-                className={`p-3.5 sm:p-4 rounded-2xl border flex flex-col justify-between gap-3 transition-colors ${
-                  isEquipped
-                    ? 'bg-[#241247] border-[#D4AF37] shadow-[0_0_20px_rgba(212,175,55,0.22)]'
-                    : 'bg-[#170D2C] border-white/10 hover:border-white/25'
-                }`}
-              >
-                <div className="space-y-2.5">
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-white truncate">{cf.name}</div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#B6ACC8] mt-0.5">
-                      <span className="text-[#F3CF65] font-semibold">
-                        {cf.membershipLevel.toUpperCase()}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{cf.frameStyle ? cf.frameStyle.replace('_', ' ') : 'Official'}</span>
-                      {isPersonalizedForMe && (
-                        <>
-                          <span aria-hidden="true">·</span>
-                          <span className="text-emerald-300">Just for you</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Live Frame Preview */}
-                  <div className="h-28 sm:h-32 rounded-xl bg-[#0D061B] flex items-center justify-center overflow-hidden px-2">
-                    <AvatarWithFrame
-                      avatarUrl={user.avatarUrl}
-                      displayName={user.displayName}
-                      frameId={customId}
-                      frameMeta={toVisualMeta(cf)}
-                      size="lg"
-                    />
-                  </div>
-
-                  {cf.description && (
-                    <p className="text-[11px] text-[#B6ACC8] leading-snug line-clamp-2">{cf.description}</p>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-[11px] text-center font-mono tabular-nums text-[#D6CEE8]">
-                    {isOwned ? (
-                      <span className="text-emerald-400 font-semibold">Owned · {expiryText}</span>
-                    ) : cf.priceCoins === 0 && !isExclusiveGrantOnly ? (
-                      <span className="text-emerald-300 font-semibold">Free · {expiryText}</span>
-                    ) : isExclusiveGrantOnly ? (
-                      <span className="text-[#C4B5FD]">Admin Grant Only · {expiryText}</span>
-                    ) : (
-                      <span className="text-[#F3CF65] font-bold inline-flex items-center gap-1">
-                        <Coins className="w-3 h-3" /> {cf.priceCoins.toLocaleString()} · {expiryText}
-                      </span>
-                    )}
-                  </div>
-
-                  {isEquipped ? (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        disabled
-                        className="min-h-[40px] rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-bold inline-flex items-center justify-center gap-1"
-                      >
-                        <Check className="w-3.5 h-3.5" /> Active
-                      </button>
-                      <button
-                        type="button"
-                        disabled={removing}
-                        onClick={handleRemoveFrame}
-                        className="min-h-[40px] rounded-xl bg-white/10 hover:bg-rose-950/60 text-xs font-semibold text-white"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={isBusy || isExclusiveGrantOnly}
-                      onClick={() => handleOfficialAction(cf)}
-                      className={`w-full min-h-[42px] px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-55 ${
-                        isOwned
-                          ? 'bg-[#7C3AED] hover:bg-[#9333EA] text-white'
-                          : isExclusiveGrantOnly
-                            ? 'bg-white/10 text-[#A89EC0]'
-                            : cf.priceCoins === 0
-                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                              : 'bg-[#D4AF37] hover:bg-[#F3CF65] text-[#09080D]'
-                      }`}
-                    >
-                      {isBusy ? (
-                        'Please wait...'
-                      ) : isOwned ? (
-                        'Equip Frame'
-                      ) : isExclusiveGrantOnly ? (
-                        <>
-                          <Lock className="w-3.5 h-3.5" /> Exclusive
-                        </>
-                      ) : cf.priceCoins === 0 ? (
-                        <>
-                          <Sparkles className="w-3.5 h-3.5" /> Claim Free
-                        </>
-                      ) : (
-                        <>
-                          <Crown className="w-3.5 h-3.5" /> Buy &amp; Equip
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-
-          {filteredBuiltin.map((item) => {
-            const unlocked = isDecorationUnlockedForUser(item, unlockedKeys, user.vipTier, user.role);
-            const isEquipped = equippedFrame === item.id;
-            const isBusy = busyKey === item.id;
-
-            return (
-              <div
-                key={`builtin:${item.id}`}
-                className={`p-3.5 sm:p-4 rounded-2xl border flex flex-col justify-between gap-3 transition-colors ${
-                  isEquipped
-                    ? 'bg-[#241247] border-[#D4AF37] shadow-[0_0_20px_rgba(212,175,55,0.22)]'
-                    : 'bg-[#170D2C] border-white/10 hover:border-white/25'
-                }`}
-              >
-                <div className="space-y-2.5">
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-white truncate">{item.name}</div>
-                    <div className="flex items-center gap-1.5 text-[11px] text-[#B6ACC8] mt-0.5">
-                      <span className="text-[#F3CF65] font-semibold">{item.badge}</span>
-                      <span aria-hidden="true">·</span>
-                      <span>Classic</span>
-                    </div>
-                  </div>
-
-                  <div className="h-28 sm:h-32 rounded-xl bg-[#0D061B] flex items-center justify-center overflow-hidden px-2">
-                    <AvatarWithFrame
-                      avatarUrl={user.avatarUrl}
-                      displayName={user.displayName}
-                      frameId={item.id}
-                      size="lg"
-                    />
-                  </div>
-
-                  <p className="text-[11px] text-[#B6ACC8] leading-snug line-clamp-2">{item.description}</p>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="text-[11px] text-center font-mono tabular-nums">
-                    {unlocked ? (
-                      <span className="text-emerald-400 font-semibold">
-                        {item.vipIncluded && (user.vipTier === 'svip' || (user.vipTier === 'vip' && item.vipIncluded === 'vip'))
-                          ? `${user.vipTier.toUpperCase()} Included`
-                          : 'Owned · Lifetime'}
-                      </span>
-                    ) : (
-                      <span className="text-[#F3CF65] font-bold inline-flex items-center gap-1">
-                        <Coins className="w-3 h-3" /> {item.cost.toLocaleString()} · Lifetime
-                      </span>
-                    )}
-                  </div>
-
-                  {isEquipped ? (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <button
-                        type="button"
-                        disabled
-                        className="min-h-[40px] rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-xs font-bold inline-flex items-center justify-center gap-1"
-                      >
-                        <Check className="w-3.5 h-3.5" /> Active
-                      </button>
-                      <button
-                        type="button"
-                        disabled={removing}
-                        onClick={handleRemoveFrame}
-                        className="min-h-[40px] rounded-xl bg-white/10 hover:bg-rose-950/60 text-xs font-semibold text-white"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => handleBuiltinAction(item)}
-                      className={`w-full min-h-[42px] px-3 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-55 ${
-                        unlocked
-                          ? 'bg-[#7C3AED] hover:bg-[#9333EA] text-white'
-                          : 'bg-[#D4AF37] hover:bg-[#F3CF65] text-[#09080D]'
-                      }`}
-                    >
-                      {isBusy ? 'Applying...' : unlocked ? 'Equip Frame' : 'Buy & Equip'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
     </div>
   );
 };
