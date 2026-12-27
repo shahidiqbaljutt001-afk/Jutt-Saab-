@@ -20,10 +20,12 @@ export const PayPalCoinStore: React.FC<PayPalCoinStoreProps> = ({
   onUserUpdated,
   onNotify,
 }) => {
-  const [selectedId, setSelectedId] = useState(COIN_PACKAGES[1].id);
+  const [selectedId, setSelectedId] = useState(COIN_PACKAGES[1]?.id || COIN_PACKAGES[0]?.id || '');
   const [starting, setStarting] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const captureLock = useRef(false);
+
+  const safeCoins = Number(user?.coins ?? 0) || 0;
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -35,12 +37,12 @@ export const PayPalCoinStore: React.FC<PayPalCoinStoreProps> = ({
       .then((result) => {
         onUserUpdated({
           ...user,
-          coins: result.ownCoins,
+          coins: typeof result?.ownCoins === 'number' ? result.ownCoins : safeCoins,
         });
         onNotify(
           result.duplicate
             ? 'This PayPal purchase was already credited.'
-            : `PayPal purchase complete! +${result.coinsCredited.toLocaleString()} Royal Coins`
+            : `PayPal purchase complete! +${Number(result?.coinsCredited ?? 0).toLocaleString()} Royal Coins`
         );
       })
       .catch((error) => {
@@ -54,7 +56,7 @@ export const PayPalCoinStore: React.FC<PayPalCoinStoreProps> = ({
         url.searchParams.delete('PayerID');
         window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
       });
-  }, [onNotify, onUserUpdated, user]);
+  }, [onNotify, onUserUpdated, safeCoins, user]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -101,7 +103,7 @@ export const PayPalCoinStore: React.FC<PayPalCoinStoreProps> = ({
           <div className="text-[10px] text-[#A89EC0] flex items-center justify-end gap-1">
             <ShieldCheck className="w-3 h-3 text-emerald-400" /> Your balance
           </div>
-          <div className="text-sm font-mono-num font-bold text-[#F3CF65]">{user.coins.toLocaleString()} coins</div>
+          <div className="text-sm font-mono-num font-bold text-[#F3CF65]">{safeCoins.toLocaleString()} coins</div>
         </div>
       </div>
 
@@ -115,7 +117,9 @@ export const PayPalCoinStore: React.FC<PayPalCoinStoreProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
         {COIN_PACKAGES.map((pkg) => {
           const selected = selectedId === pkg.id;
-          const total = pkg.coins + pkg.bonusCoins;
+          const baseCoins = Number(pkg?.coins ?? 0) || 0;
+          const bonusCoins = Number(pkg?.bonusCoins ?? 0) || 0;
+          const total = baseCoins + bonusCoins;
           return (
             <button
               key={pkg.id}
@@ -142,12 +146,12 @@ export const PayPalCoinStore: React.FC<PayPalCoinStoreProps> = ({
                   {total.toLocaleString()}
                 </div>
                 <div className="text-[10px] text-emerald-300">
-                  {pkg.coins.toLocaleString()} + {pkg.bonusCoins.toLocaleString()} bonus
+                  {baseCoins.toLocaleString()} + {bonusCoins.toLocaleString()} bonus
                 </div>
               </div>
               <div className="pt-2 border-t border-white/10 flex items-center justify-between">
                 <span className="text-[11px] text-[#A89EC0]">PayPal</span>
-                <span className="text-sm font-bold text-white">${pkg.priceUsd.toFixed(2)}</span>
+                <span className="text-sm font-bold text-white">${Number(pkg?.priceUsd ?? 0).toFixed(2)}</span>
               </div>
             </button>
           );
