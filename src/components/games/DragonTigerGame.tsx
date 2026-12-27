@@ -30,11 +30,25 @@ interface DragonTigerGameProps {
 
 const DEFAULT_CHIPS = [50_000, 300_000, 900_000, 3_000_000, 15_000_000];
 const RANK_LABELS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const FALLBACK_AVATARS = [
+  '/assets/avatar_emperor.jpg',
+  '/assets/avatar_empress.jpg',
+  '/assets/avatar_crown.jpg',
+  '/assets/avatar_crest.jpg',
+];
 
 interface ParsedCard {
   label: string;
   symbol: '♠' | '♥' | '♦' | '♣';
   isRed: boolean;
+}
+
+function resolveAvatarUrl(raw?: string, seedStr = '0'): string {
+  if (raw && raw.trim()) {
+    return raw.trim().replace('/assets/avatars/', '/assets/');
+  }
+  const idx = hashSeed(seedStr) % FALLBACK_AVATARS.length;
+  return FALLBACK_AVATARS[idx];
 }
 
 function normalizeSuit(raw?: string): { symbol: '♠' | '♥' | '♦' | '♣'; isRed: boolean } {
@@ -170,13 +184,14 @@ const SafeCircleAvatar: React.FC<{
   className?: string;
 }> = ({ src, name, className = 'w-7 h-7' }) => {
   const [failed, setFailed] = useState(false);
+  const resolved = resolveAvatarUrl(src, name);
   const initial = (name || 'P').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 1).toUpperCase() || 'P';
 
   useEffect(() => {
     setFailed(false);
-  }, [src]);
+  }, [resolved]);
 
-  if (!src || failed) {
+  if (failed) {
     return (
       <div
         className={`${className} rounded-full bg-gradient-to-br from-[#FDE047] via-[#D97706] to-[#7C2D12] flex items-center justify-center text-[10px] font-black text-[#1E0A0A] shrink-0`}
@@ -188,7 +203,7 @@ const SafeCircleAvatar: React.FC<{
 
   return (
     <img
-      src={src}
+      src={resolved}
       alt={name}
       onError={() => setFailed(true)}
       className={`${className} rounded-full object-cover shrink-0 bg-[#1A0B2E]`}
@@ -196,22 +211,25 @@ const SafeCircleAvatar: React.FC<{
   );
 };
 
-/** Real HD Dragon & Tiger portraits cropped cleanly from dragonTigerImg */
+/**
+ * Isolated single-beast crop using backgroundSize 238% x 156%:
+ * - Dragon ('13% 50%') shows ONLY the left Dragon head (7.5%–49.5%), zero Tiger.
+ * - Tiger ('87% 50%') shows ONLY the right Tiger head (50.5%–92.5%), zero Dragon.
+ */
 const BeastPhotoPortrait: React.FC<{
   side: 'dragon' | 'tiger';
   className?: string;
 }> = ({ side, className = '' }) => (
-  <div className={`relative overflow-hidden ${className}`}>
-    <img
-      src={dragonTigerImg}
-      alt={side === 'dragon' ? 'Dragon' : 'Tiger'}
-      style={{
-        objectPosition: side === 'dragon' ? '22% 48%' : '78% 48%',
-        transform: 'scale(1.85)',
-      }}
-      className="w-full h-full object-cover select-none pointer-events-none"
-    />
-  </div>
+  <div
+    role="img"
+    aria-label={side === 'dragon' ? 'Dragon' : 'Tiger'}
+    className={`relative overflow-hidden bg-no-repeat shrink-0 ${className}`}
+    style={{
+      backgroundImage: `url(${dragonTigerImg})`,
+      backgroundSize: '238% 156%',
+      backgroundPosition: side === 'dragon' ? '13% 50%' : '87% 50%',
+    }}
+  />
 );
 
 const TieWatermarkSvg: React.FC<{ className?: string }> = ({ className = '' }) => (
@@ -237,7 +255,7 @@ const PlayingCardFace: React.FC<{
   return (
     <div
       className={`dt-card-face-reveal relative rounded-xl bg-white border-2 shadow-[0_10px_28px_rgba(0,0,0,0.75)] flex flex-col justify-between ${
-        isArena ? 'w-[66px] h-[94px] sm:w-[78px] sm:h-[110px] p-1.5' : 'w-[54px] h-[76px] p-1'
+        isArena ? 'w-[66px] h-[94px] sm:w-[78px] sm:h-[110px] p-1.5' : 'w-[52px] h-[74px] p-1'
       } ${
         isWinner
           ? 'border-[#FDE047] ring-2 ring-[#FDE047] shadow-[0_0_24px_rgba(253,224,71,0.9)]'
@@ -277,48 +295,48 @@ const PlayingCardFace: React.FC<{
   );
 };
 
-const RoaringBeastBurst: React.FC<{ winner: 'dragon' | 'tiger' | 'tie'; compact?: boolean }> = ({
+const WinningBeastShowcase: React.FC<{ winner: 'dragon' | 'tiger' | 'tie'; compact?: boolean }> = ({
   winner,
   compact = false,
 }) => {
   const isDragon = winner === 'dragon';
   const isTiger = winner === 'tiger';
-  const sizeCls = compact ? 'w-20 h-20' : 'w-28 h-28 sm:w-32 sm:h-32';
-  const innerCls = compact ? 'w-16 h-16' : 'w-22 h-22 sm:w-26 sm:h-26';
+  const outerCls = compact ? 'w-20 h-20' : 'w-32 h-32 sm:w-36 sm:h-36';
+  const innerCls = compact ? 'w-16 h-16' : 'w-24 h-24 sm:w-28 sm:h-28';
 
   return (
     <div className="relative flex flex-col items-center justify-center">
       <div
-        className={`relative ${sizeCls} rounded-full flex items-center justify-center ${
+        className={`relative ${outerCls} rounded-full flex items-center justify-center ${
           isDragon
-            ? 'bg-[radial-gradient(circle,rgba(251,146,60,0.9)_0%,rgba(220,38,38,0.68)_52%,transparent_75%)]'
+            ? 'bg-[radial-gradient(circle,rgba(251,146,60,0.95)_0%,rgba(220,38,38,0.72)_54%,transparent_76%)]'
             : isTiger
-              ? 'bg-[radial-gradient(circle,rgba(125,211,252,0.92)_0%,rgba(37,99,235,0.72)_52%,transparent_75%)]'
-              : 'bg-[radial-gradient(circle,rgba(254,240,138,0.92)_0%,rgba(217,119,6,0.72)_52%,transparent_75%)]'
+              ? 'bg-[radial-gradient(circle,rgba(125,211,252,0.95)_0%,rgba(37,99,235,0.75)_54%,transparent_76%)]'
+              : 'bg-[radial-gradient(circle,rgba(254,240,138,0.95)_0%,rgba(217,119,6,0.75)_54%,transparent_76%)]'
         }`}
       >
         <div
-          className={`absolute inset-1 rounded-full border-2 animate-ping opacity-40 ${
+          className={`absolute inset-1 rounded-full border-2 animate-ping opacity-45 ${
             isDragon ? 'border-[#FDBA74]' : isTiger ? 'border-[#7DD3FC]' : 'border-[#FEF08A]'
           }`}
         />
         {isDragon || isTiger ? (
           <BeastPhotoPortrait
             side={isDragon ? 'dragon' : 'tiger'}
-            className={`${innerCls} rounded-full border-2 ${
+            className={`${innerCls} rounded-full border-[3px] ${
               isDragon
-                ? 'border-[#FDE047] shadow-[0_0_24px_rgba(251,146,60,0.9)]'
-                : 'border-[#7DD3FC] shadow-[0_0_24px_rgba(56,189,248,0.9)]'
+                ? 'border-[#FDE047] shadow-[0_0_28px_rgba(251,146,60,0.95)]'
+                : 'border-[#7DD3FC] shadow-[0_0_28px_rgba(56,189,248,0.95)]'
             }`}
           />
         ) : (
-          <div className={`${innerCls} rounded-full border-2 border-[#FEF9C3] bg-gradient-to-b from-[#FDE047] to-[#B45309] flex items-center justify-center shadow-lg`}>
+          <div className={`${innerCls} rounded-full border-[3px] border-[#FEF9C3] bg-gradient-to-b from-[#FDE047] to-[#B45309] flex items-center justify-center shadow-lg`}>
             <TieWatermarkSvg className="w-12 h-12 text-[#451A03]" />
           </div>
         )}
       </div>
       <div
-        className={`-mt-2 px-3.5 py-0.5 rounded-full border text-[11px] font-black tracking-wider uppercase shadow-lg ${
+        className={`-mt-2 px-4 py-0.5 rounded-full border text-[11px] font-black tracking-wider uppercase shadow-lg ${
           isDragon
             ? 'bg-gradient-to-r from-[#DC2626] via-[#EA580C] to-[#991B1B] border-[#FDE047] text-white'
             : isTiger
@@ -462,9 +480,9 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
       currentRoundStakesRef.current = myRoundMap;
 
       const resultDurationMs = Math.max(2800, current.resultEndsAt - current.bettingEndsAt);
-      const drawAt = 120;
-      const beastAt = Math.min(550, Math.round(resultDurationMs * 0.14));
-      const summaryAt = Math.max(1900, Math.round(resultDurationMs * 0.48));
+      const drawAt = 100;
+      const beastAt = Math.min(480, Math.round(resultDurationMs * 0.14));
+      const summaryAt = Math.max(1800, Math.round(resultDurationMs * 0.48));
 
       setCardsFlipped(true);
       const drawTimer = window.setTimeout(() => setResultStage('drawing'), drawAt);
@@ -489,11 +507,11 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
             gameId: 'dragontiger',
             gameName: 'Dragon Tiger',
             winnerName: String(dtWinners[0].displayName),
-            winnerAvatar: dtWinners[0].avatarUrl,
+            winnerAvatar: resolveAvatarUrl(dtWinners[0].avatarUrl, dtWinners[0].displayName),
             payout: Number(dtWinners[0].payout),
             winners: dtWinners.slice(0, 3).map((w) => ({
               displayName: String(w.displayName),
-              avatarUrl: w.avatarUrl,
+              avatarUrl: resolveAvatarUrl(w.avatarUrl, String(w.displayName)),
               payout: Number(w.payout),
             })),
           });
@@ -754,7 +772,28 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
   const dragonMult = autoState?.choices?.find((c) => c.id === 'dragon')?.multiplierLabel || 'X2';
   const tieMult = autoState?.choices?.find((c) => c.id === 'tie')?.multiplierLabel || 'X45';
   const tigerMult = autoState?.choices?.find((c) => c.id === 'tiger')?.multiplierLabel || 'X2';
-  const podiumWinners = (detail.topWinners ?? []).filter((w) => Number(w.payout) > 0).slice(0, 3);
+
+  const podiumWinners = useMemo(() => {
+    const rawTop = (detail.topWinners ?? []).filter((w) => Number(w.payout) > 0);
+    if (rawTop.length > 0) return rawTop.slice(0, 3);
+    if (!winnerChoice || !autoState?.recentBets) return [];
+    const mult = winnerChoice === 'tie' ? 45 : 2;
+    const byUser = new Map<string, { displayName: string; avatarUrl?: string; payout: number }>();
+    for (const b of autoState.recentBets) {
+      if (b.choice !== winnerChoice) continue;
+      const key = b.userId || b.displayName;
+      const cur = byUser.get(key);
+      byUser.set(key, {
+        displayName: b.displayName,
+        avatarUrl: b.avatarUrl,
+        payout: (cur?.payout ?? 0) + b.amount * mult,
+      });
+    }
+    return Array.from(byUser.values())
+      .sort((a, b) => b.payout - a.payout)
+      .slice(0, 3);
+  }, [detail.topWinners, winnerChoice, autoState?.recentBets]);
+
   const selfName = autoState?.myBets?.[0]?.displayName || userName || 'You';
   const selfAvatar = autoState?.myBets?.[0]?.avatarUrl || userAvatar;
 
@@ -786,30 +825,41 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
         }
       `}</style>
 
-      {/* Real HD Dragon (Left) & Tiger (Right) Arena Backdrop */}
-      <img
-        src={dragonTigerImg}
-        alt=""
+      {/* Split Fire (Left) & Ice (Right) Glow Backdrop */}
+      <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 w-full h-56 object-cover opacity-55"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(105deg,rgba(153,27,27,0.88)_0%,rgba(234,88,12,0.52)_34%,rgba(15,23,42,0.72)_50%,rgba(29,78,216,0.62)_68%,rgba(14,116,144,0.82)_100%)]"
       />
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(20,4,10,0.45)_0%,rgba(20,4,10,0.68)_36%,rgba(24,4,8,0.96)_62%,rgba(24,4,8,0.99)_100%)]"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_24%,rgba(251,146,60,0.48),transparent_44%),radial-gradient(circle_at_85%_24%,rgba(56,189,248,0.48),transparent_44%),linear-gradient(180deg,rgba(0,0,0,0.22)_0%,rgba(20,4,10,0.74)_44%,rgba(24,4,8,0.97)_100%)]"
       />
 
-      {/* Quick Fire vs Ice Loading Splash */}
+      {/* Quick Fire vs Ice Loading Splash (Separated Portraits!) */}
       {(showSplash || !autoState) && (
         <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[#0F050A]">
-          <img
-            src={dragonTigerImg}
-            alt="Dragon vs Tiger"
-            className="w-44 h-44 rounded-3xl object-cover border-2 border-[#FDE047] shadow-[0_0_32px_rgba(251,146,60,0.65)]"
-          />
-          <div className="mt-4 font-display text-lg font-black tracking-widest text-[#FDE047]">
-            DRAGON AND TIGER
+          <div className="flex items-center gap-5">
+            <div className="flex flex-col items-center">
+              <BeastPhotoPortrait
+                side="dragon"
+                className="w-24 h-32 rounded-2xl border-2 border-[#FDE047] shadow-[0_0_24px_rgba(251,146,60,0.75)]"
+              />
+              <span className="mt-1.5 font-display text-sm font-black tracking-widest text-[#FDE047]">
+                DRAGON
+              </span>
+            </div>
+            <span className="font-display text-2xl font-black italic text-white">VS</span>
+            <div className="flex flex-col items-center">
+              <BeastPhotoPortrait
+                side="tiger"
+                className="w-24 h-32 rounded-2xl border-2 border-[#7DD3FC] shadow-[0_0_24px_rgba(56,189,248,0.75)]"
+              />
+              <span className="mt-1.5 font-display text-sm font-black tracking-widest text-[#BAE6FD]">
+                TIGER
+              </span>
+            </div>
           </div>
-          <div className="mt-3 w-48 h-2 rounded-full bg-black/65 border border-[#FDE047]/60 overflow-hidden">
+          <div className="mt-5 w-48 h-2 rounded-full bg-black/65 border border-[#FDE047]/60 overflow-hidden">
             <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-[#F97316] via-[#FDE047] to-[#38BDF8] animate-pulse" />
           </div>
           <span className="mt-2 text-xs font-bold tracking-wider text-[#FEF3C7]">Loading...</span>
@@ -898,7 +948,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
         </div>
 
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          {/* Dragon Card Slot */}
+          {/* Dragon Card Slot (Shows ONLY Dragon back, then Playing Card on Result!) */}
           <div className="flex flex-col items-center justify-center min-h-[106px] sm:min-h-[120px]">
             {showDragonCardFace && dragonCard ? (
               <PlayingCardFace
@@ -941,7 +991,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
             )}
           </div>
 
-          {/* Tiger Card Slot */}
+          {/* Tiger Card Slot (Shows ONLY Tiger back, then Playing Card on Result!) */}
           <div className="flex flex-col items-center justify-center min-h-[106px] sm:min-h-[120px]">
             {showTigerCardFace && tigerCard ? (
               <PlayingCardFace
@@ -994,7 +1044,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
         </div>
       </div>
 
-      {/* Lower Betting Stage (With Real Dragon Photo Left & Tiger Photo Right!) */}
+      {/* Lower Betting Stage (Box 1 = ONLY Dragon, Box 2 = Tie, Box 3 = ONLY Tiger) */}
       <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-between px-2.5 pb-1.5">
         <div className="relative grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-[154px]">
           {(
@@ -1048,19 +1098,19 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
                   {/* Inner filigree frame */}
                   <span className="pointer-events-none absolute inset-1 rounded-lg border border-[#FDE047]/30" />
 
-                  {/* Real Dragon Picture (Left Box), Tie Crest (Center), Real Tiger Picture (Right Box) */}
+                  {/* Single Beast Portrait: ONLY Dragon in Dragon Box, ONLY Tiger in Tiger Box */}
                   {pad.id === 'dragon' ? (
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                       <BeastPhotoPortrait
                         side="dragon"
-                        className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border-2 border-[#FDE047]/55 opacity-85 shadow-[0_0_18px_rgba(251,146,60,0.45)]"
+                        className="w-[74px] h-[94px] sm:w-[88px] sm:h-[112px] rounded-xl border border-[#FDE047]/55 opacity-85 shadow-[0_0_16px_rgba(251,146,60,0.45)]"
                       />
                     </div>
                   ) : pad.id === 'tiger' ? (
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
                       <BeastPhotoPortrait
                         side="tiger"
-                        className="w-20 h-20 sm:w-24 sm:h-24 rounded-full border-2 border-[#7DD3FC]/55 opacity-85 shadow-[0_0_18px_rgba(56,189,248,0.45)]"
+                        className="w-[74px] h-[94px] sm:w-[88px] sm:h-[112px] rounded-xl border border-[#7DD3FC]/55 opacity-85 shadow-[0_0_16px_rgba(56,189,248,0.45)]"
                       />
                     </div>
                   ) : (
@@ -1117,7 +1167,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
             );
           })}
 
-          {/* Scoped Prize Draw & Winning Beast Burst (Covers ONLY Pads, Cards Above Stay Visible!) */}
+          {/* Scoped Winning Beast Picture Burst on Center Screen (ONLY Winner Beast!) */}
           {isResultPhase && resultStage !== 'none' && !showSettlementModal && (
             <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
               {resultStage === 'drawing' ? (
@@ -1127,7 +1177,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
               ) : (
                 winnerChoice && (
                   <div className="dt-beast-roar">
-                    <RoaringBeastBurst winner={winnerChoice} />
+                    <WinningBeastShowcase winner={winnerChoice} />
                   </div>
                 )
               )}
@@ -1199,7 +1249,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
         </p>
       </div>
 
-      {/* Gold-Trimmed Crimson Settlement Modal (Shows Revealed Winning Cards Right Inside!) */}
+      {/* Gold-Trimmed Crimson Settlement Modal (Shows Cards + Winning Beast + Winner Logos!) */}
       {showSettlementModal && winnerChoice && (
         <div
           onClick={() => setDismissedRoundId(autoState?.roundId ?? null)}
@@ -1226,7 +1276,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
               </button>
             </div>
 
-            {/* Revealed Cards + Winning Beast Side-by-Side */}
+            {/* Revealed Cards + Single Winning Beast Picture */}
             <div className="my-2 px-3 flex items-center justify-center gap-3">
               {dragonCard && (
                 <PlayingCardFace
@@ -1236,7 +1286,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
                   sideLabel="Dragon"
                 />
               )}
-              <RoaringBeastBurst winner={winnerChoice} compact />
+              <WinningBeastShowcase winner={winnerChoice} compact />
               {tigerCard && (
                 <PlayingCardFace
                   card={tigerCard}
@@ -1256,7 +1306,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
               <span className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#FDE047]/65" />
             </div>
 
-            {/* Top Victors Row */}
+            {/* Top Victors Row (Winner Avatars / Logos!) */}
             <div className="px-3 py-2 flex items-end justify-center gap-4">
               {podiumWinners.length === 0 ? (
                 <span className="text-[10px] text-[#FEF3C7]/70 py-1.5">
