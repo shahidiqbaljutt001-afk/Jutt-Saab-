@@ -256,54 +256,59 @@ export const ProfileWalletView: React.FC<ProfileWalletViewProps> = ({
       )}
 
       {mode === 'profile' && (
-        <form
-          onSubmit={handleSaveProfile}
-          className="lg:col-span-12 max-w-2xl p-5 rounded-2xl bg-[#130F1F] border border-white/10 space-y-4"
-        >
-          <h2 className="font-display text-lg font-bold text-white">Royal Profile</h2>
-
-          <div>
-            <label className="block text-xs font-medium text-[#B6ACC8] mb-1.5">Display Name</label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              maxLength={32}
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#09080D] border border-[#7C3AED]/30 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-[#B6ACC8] mb-1.5">Bio</label>
-            <textarea
-              rows={3}
-              maxLength={180}
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              className="w-full p-3.5 rounded-xl bg-[#09080D] border border-[#7C3AED]/30 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={saving}
-            className="w-full min-h-[44px] rounded-xl bg-[#7C3AED] hover:bg-[#9333EA] text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+        <div className="space-y-4 max-w-2xl">
+          <form
+            onSubmit={handleSaveProfile}
+            className="p-5 rounded-2xl bg-[#130F1F] border border-white/10 space-y-4"
           >
-            <Save className="w-4 h-4" />
-            {saving ? 'Saving...' : 'Save Profile'}
-          </button>
+            <h2 className="font-display text-lg font-bold text-white">Royal Profile</h2>
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full min-h-[44px] rounded-xl bg-rose-950/60 hover:bg-rose-900 border border-rose-500/40 text-rose-200 text-sm font-semibold inline-flex items-center justify-center gap-2 mt-3"
-          >
-            <LogOut className="w-4 h-4" />
-            Sign Out / Switch Account
-          </button>
-        </form>
+            <div>
+              <label className="block text-xs font-medium text-[#B6ACC8] mb-1.5">Display Name</label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                maxLength={32}
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                className="w-full min-h-[44px] px-3.5 rounded-xl bg-[#09080D] border border-[#7C3AED]/30 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#B6ACC8] mb-1.5">Bio</label>
+              <textarea
+                rows={3}
+                maxLength={180}
+                value={bio}
+                onChange={(e) => setBio(e.target.value)}
+                className="w-full p-3.5 rounded-xl bg-[#09080D] border border-[#7C3AED]/30 text-sm text-white focus:outline-none focus:border-[#D4AF37]"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="w-full min-h-[44px] rounded-xl bg-[#7C3AED] hover:bg-[#9333EA] text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+            >
+              <Save className="w-4 h-4" />
+              {saving ? 'Saving...' : 'Save Profile'}
+            </button>
+          </form>
+
+          {/* Standalone Sign Out Card */}
+          <div className="p-5 rounded-2xl bg-[#130F1F] border border-rose-500/30">
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full min-h-[46px] rounded-xl bg-rose-950/70 hover:bg-rose-900 border border-rose-500/50 text-rose-200 text-sm font-bold inline-flex items-center justify-center gap-2 shadow-lg"
+            >
+              <LogOut className="w-4 h-4 text-rose-400" />
+              Sign Out / Switch Account
+            </button>
+          </div>
+        </div>
       )}
 
       {showPersonalPage && (
