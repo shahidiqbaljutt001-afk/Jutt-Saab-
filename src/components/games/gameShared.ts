@@ -1,34 +1,22 @@
-export interface PlayingCard {
-  suit: '♠' | '♥' | '♦' | '♣';
-  rank: string;
-  value: number; // 2..14 (Ace = 14)
-}
+/**
+ * Shared configurations for all Royal Jutt Multiplayer & HD Games
+ */
 
-export const SUITS: PlayingCard['suit'][] = ['♠', '♥', '♦', '♣'];
-export const RANKS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+export const GAME_DURATION_SECONDS = 20; // Exactly 20 seconds running time for all games
 
-export function createShuffledDeck(): PlayingCard[] {
-  const deck: PlayingCard[] = [];
-  for (const suit of SUITS) {
-    RANKS.forEach((rank, idx) => {
-      deck.push({ suit, rank, value: idx + 2 });
-    });
+export const STANDARD_BET_AMOUNTS = [
+  { label: '100K', value: 100_000 },
+  { label: '500K', value: 500_000 },
+  { label: '1M', value: 1_000_000 },
+  { label: '20M', value: 20_000_000 }, // Last/maximum bet up to 20 Million
+];
+
+export function formatGameCoins(amount: number): string {
+  if (amount >= 1_000_000) {
+    return (amount / 1_000_000).toFixed(amount % 1_000_000 === 0 ? 0 : 1) + 'M';
   }
-  for (let i = deck.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [deck[i], deck[j]] = [deck[j], deck[i]];
+  if (amount >= 1_000) {
+    return (amount / 1_000).toFixed(0) + 'K';
   }
-  return deck;
-}
-
-export interface SoloGameProps {
-  gameId: string;
-  userCoins: number;
-  onWager?: (wager: number) => Promise<boolean>;
-  onComplete: (result: {
-    won: boolean;
-    summary: string;
-    wager?: number;
-    multiplier?: number;
-  }) => void;
+  return amount.toLocaleString();
 }
