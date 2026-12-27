@@ -1,13 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ChevronRight,
+  ArrowLeft,
   Coins,
   Crown,
+  FileText,
   HelpCircle,
-  History,
-  Trophy,
+  Users,
   Volume2,
   VolumeX,
+  Wifi,
   X,
 } from 'lucide-react';
 import type { AutoGameHistoryRecord, AutoGamePublicState } from '../../shared/types';
@@ -22,120 +23,344 @@ interface DragonTigerGameProps {
   coins: number;
   onBalanceChange: (newCoins: number) => void;
   onExit?: () => void;
+  userName?: string;
+  userAvatar?: string;
 }
 
 const DEFAULT_CHIPS = [50_000, 300_000, 900_000, 3_000_000, 15_000_000];
+const RANK_LABELS = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
 
-const SUIT_META: Record<string, { symbol: string; colorClass: string }> = {
-  spades: { symbol: '♠', colorClass: 'text-[#111827]' },
-  hearts: { symbol: '♥', colorClass: 'text-[#DC2626]' },
-  diamonds: { symbol: '♦', colorClass: 'text-[#DC2626]' },
-  clubs: { symbol: '♣', colorClass: 'text-[#111827]' },
-};
+interface ParsedCard {
+  label: string;
+  symbol: '♠' | '♥' | '♦' | '♣';
+  isRed: boolean;
+}
 
-const CHIP_PALETTES = [
-  { bg: 'from-[#34D399] via-[#10B981] to-[#047857]', rim: 'border-[#A7F3D0]' },
-  { bg: 'from-[#60A5FA] via-[#3B82F6] to-[#1D4ED8]', rim: 'border-[#BFDBFE]' },
-  { bg: 'from-[#F472B6] via-[#EC4899] to-[#BE185D]', rim: 'border-[#FBCFE8]' },
-  { bg: 'from-[#FB923C] via-[#F97316] to-[#C2410C]', rim: 'border-[#FED7AA]' },
-  { bg: 'from-[#FACC15] via-[#EAB308] to-[#A16207]', rim: 'border-[#FEF08A]' },
-];
+function normalizeSuit(raw?: string): { symbol: '♠' | '♥' | '♦' | '♣'; isRed: boolean } {
+  const s = (raw || '').trim().toLowerCase();
+  if (s === '♥' || s === 'hearts' || s === 'heart' || s === 'h') {
+    return { symbol: '♥', isRed: true };
+  }
+  if (s === '♦' || s === 'diamonds' || s === 'diamond' || s === 'd') {
+    return { symbol: '♦', isRed: true };
+  }
+  if (s === '♣' || s === 'clubs' || s === 'club' || s === 'c') {
+    return { symbol: '♣', isRed: false };
+  }
+  return { symbol: '♠', isRed: false };
+}
+
+function parseCardFromDetail(
+  cardObj: unknown,
+  legacyLabel?: string,
+  legacySuit?: string
+): ParsedCard | null {
+  if (cardObj && typeof cardObj === 'object') {
+    const obj = cardObj as { rank?: number; suit?: string; label?: string };
+    const rankNum = typeof obj.rank === 'number' ? obj.rank : 0;
+    const label =
+      (typeof obj.label === 'string' && obj.label.trim()) ||
+      (rankNum >= 1 && rankNum <= 13 ? RANK_LABELS[rankNum - 1] : '');
+    if (label) {
+      const suitInfo = normalizeSuit(obj.suit);
+      return { label, ...suitInfo };
+    }
+  }
+  if (typeof legacyLabel === 'string' && legacyLabel.trim()) {
+    const suitInfo = normalizeSuit(legacySuit);
+    return { label: legacyLabel.trim(), ...suitInfo };
+  }
+  return null;
+}
+
+function parseCardsFromSummary(summary?: string): {
+  dragon: ParsedCard | null;
+  tiger: ParsedCard | null;
+} {
+  if (!summary) return { dragon: null, tiger: null };
+  const m = summary.match(/\(([A0-9JQK]+)([♠♥♣♦])\s*(?:vs|=)\s*([A0-9JQK]+)([♠♥♣♦])\)/i);
+  if (!m) return { dragon: null, tiger: null };
+  return {
+    dragon: { label: m[1].toUpperCase(), ...normalizeSuit(m[2]) },
+    tiger: { label: m[3].toUpperCase(), ...normalizeSuit(m[4]) },
+  };
+}
 
 function formatCompactCoins(n: number): string {
   if (!Number.isFinite(n)) return '0';
   if (n >= 1_000_000) {
     const val = n / 1_000_000;
-    return `${Number.isInteger(val) ? val : val.toFixed(1)}M`;
+    return `${Number.isInteger(val) ? val : Number(val.toFixed(2))}M`;
   }
   if (n >= 1_000) {
     const val = n / 1_000;
-    return `${Number.isInteger(val) ? val : val.toFixed(1)}K`;
+    return `${Number.isInteger(val) ? val : Number(val.toFixed(1))}K`;
   }
   return Math.floor(n).toLocaleString();
 }
 
-const DragonCrestSvg: React.FC<{ className?: string }> = ({ className = '' }) => (
+function getChipStyle(amount: number): {
+  ring: string;
+  face: string;
+  text: string;
+  label: string;
+} {
+  const label = formatCompactCoins(amount);
+  if (amount >= 10_000_000) {
+    return {
+      ring: 'border-[#FEF08A] bg-gradient-to-b from-[#F59E0B] via-[#D97706] to-[#92400E]',
+      face: 'bg-gradient-to-b from-[#FDE047] to-[#D97706]',
+      text: 'text-[#451A03]',
+      label,
+    };
+  }
+  if (amount >= 1_000_000) {
+    return {
+      ring: 'border-[#FED7AA] bg-gradient-to-b from-[#FB923C] via-[#EA580C] to-[#9A3412]',
+      face: 'bg-gradient-to-b from-[#FB923C] to-[#C2410C]',
+      text: 'text-white',
+      label,
+    };
+  }
+  if (amount >= 300_000) {
+    return {
+      ring: 'border-[#E9D5FF] bg-gradient-to-b from-[#A855F7] via-[#7E22CE] to-[#4C1D95]',
+      face: 'bg-gradient-to-b from-[#C084FC] to-[#7E22CE]',
+      text: 'text-white',
+      label,
+    };
+  }
+  if (amount >= 50_000) {
+    return {
+      ring: 'border-[#BFDBFE] bg-gradient-to-b from-[#60A5FA] via-[#2563EB] to-[#1E3A8A]',
+      face: 'bg-gradient-to-b from-[#60A5FA] to-[#1D4ED8]',
+      text: 'text-white',
+      label,
+    };
+  }
+  if (amount >= 10_000) {
+    return {
+      ring: 'border-[#BBF7D0] bg-gradient-to-b from-[#4ADE80] via-[#16A34A] to-[#14532D]',
+      face: 'bg-gradient-to-b from-[#4ADE80] to-[#15803D]',
+      text: 'text-white',
+      label,
+    };
+  }
+  return {
+    ring: 'border-[#A5F3FC] bg-gradient-to-b from-[#22D3EE] via-[#0891B2] to-[#164E63]',
+    face: 'bg-gradient-to-b from-[#22D3EE] to-[#0E7490]',
+    text: 'text-white',
+    label,
+  };
+}
+
+function hashSeed(id: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < id.length; i += 1) {
+    h ^= id.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+const SafeCircleAvatar: React.FC<{
+  src?: string;
+  name: string;
+  className?: string;
+}> = ({ src, name, className = 'w-7 h-7' }) => {
+  const [failed, setFailed] = useState(false);
+  const initial = (name || 'P').replace(/[^\p{L}\p{N}]/gu, '').slice(0, 1).toUpperCase() || 'P';
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
+  if (!src || failed) {
+    return (
+      <div
+        className={`${className} rounded-full bg-gradient-to-br from-[#FDE047] via-[#D97706] to-[#7C2D12] flex items-center justify-center text-[10px] font-black text-[#1E0A0A] shrink-0`}
+      >
+        {initial}
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={src}
+      alt={name}
+      onError={() => setFailed(true)}
+      className={`${className} rounded-full object-cover shrink-0 bg-[#1A0B2E]`}
+    />
+  );
+};
+
+const DragonWatermarkSvg: React.FC<{ className?: string }> = ({ className = '' }) => (
   <svg viewBox="0 0 120 120" className={className} fill="none" aria-hidden="true">
     <path
-      d="M20 92C16 70 22 44 38 30L30 14L48 22C58 15 72 15 84 23L98 14L91 33C105 46 106 68 95 85C86 98 71 104 56 103C38 102 25 99 20 92Z"
+      d="M22 92C16 70 22 44 39 30L30 14L49 22C60 15 74 16 86 24L99 15L92 34C106 47 107 69 95 86C85 99 70 105 55 104C38 103 26 99 22 92Z"
       fill="currentColor"
       fillOpacity="0.22"
       stroke="currentColor"
       strokeWidth="3"
-      strokeLinejoin="round"
     />
     <path
-      d="M36 42L52 49L40 57M84 42L68 49L80 57M41 72L51 66L60 72L69 66L79 72M54 32L60 18L66 32"
+      d="M42 52L54 45L50 58L42 52ZM78 52L66 45L70 58L78 52ZM46 74C54 81 66 81 74 74"
       stroke="currentColor"
-      strokeWidth="3.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M30 61L20 67M90 61L100 67M44 82C53 88 67 88 76 82"
-      stroke="currentColor"
-      strokeWidth="2.8"
+      strokeWidth="3"
       strokeLinecap="round"
     />
   </svg>
 );
 
-const TigerCrestSvg: React.FC<{ className?: string }> = ({ className = '' }) => (
+const TigerWatermarkSvg: React.FC<{ className?: string }> = ({ className = '' }) => (
   <svg viewBox="0 0 120 120" className={className} fill="none" aria-hidden="true">
     <path
-      d="M26 34L22 18L40 24C51 19 69 19 80 24L98 18L94 34C103 48 102 70 90 86C80 99 69 104 60 104C51 104 40 99 30 86C18 70 17 48 26 34Z"
+      d="M28 40L21 20L42 30C54 24 66 24 78 30L99 20L92 40C101 52 101 73 91 88C81 100 68 105 60 105C52 105 39 100 29 88C19 73 19 52 28 40Z"
       fill="currentColor"
       fillOpacity="0.22"
       stroke="currentColor"
       strokeWidth="3"
-      strokeLinejoin="round"
     />
     <path
-      d="M38 48L51 54L41 59M82 48L69 54L79 59M53 68L60 63L67 68L60 76L53 68ZM45 84L53 79L60 85L67 79L75 84"
+      d="M40 54L50 50L48 59L40 54ZM80 54L70 50L72 59L80 54ZM48 73L60 66L72 73M60 66V83M49 85C55 89 65 89 71 85"
       stroke="currentColor"
-      strokeWidth="3.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M60 28V41M47 32L53 41M73 32L67 41M24 58H34M86 58H96M26 71L36 68M94 71L84 68"
-      stroke="currentColor"
-      strokeWidth="2.8"
+      strokeWidth="3"
       strokeLinecap="round"
     />
   </svg>
 );
 
-const TieCrestSvg: React.FC<{ className?: string }> = ({ className = '' }) => (
+const TieWatermarkSvg: React.FC<{ className?: string }> = ({ className = '' }) => (
   <svg viewBox="0 0 120 120" className={className} fill="none" aria-hidden="true">
-    <circle
-      cx="60"
-      cy="60"
-      r="40"
-      fill="currentColor"
-      fillOpacity="0.16"
-      stroke="currentColor"
-      strokeWidth="3"
-    />
+    <circle cx="60" cy="60" r="39" stroke="currentColor" strokeWidth="3" strokeOpacity="0.45" />
     <path
-      d="M34 74L40 45L52 57L60 39L68 57L80 45L86 74H34ZM36 82H84"
+      d="M60 28V88M34 45H86M34 45L26 66H42L34 45ZM86 45L78 66H94L86 45ZM44 90H76"
       stroke="currentColor"
-      strokeWidth="3.2"
+      strokeWidth="3.5"
       strokeLinecap="round"
       strokeLinejoin="round"
     />
   </svg>
 );
+
+const RoaringBeastBurst: React.FC<{ winner: 'dragon' | 'tiger' | 'tie' }> = ({ winner }) => {
+  const isDragon = winner === 'dragon';
+  const isTiger = winner === 'tiger';
+  return (
+    <div className="relative flex flex-col items-center justify-center">
+      <div
+        className={`relative w-36 h-36 sm:w-44 sm:h-44 rounded-full flex items-center justify-center ${
+          isDragon
+            ? 'bg-[radial-gradient(circle,rgba(251,146,60,0.85)_0%,rgba(220,38,38,0.65)_48%,transparent_72%)]'
+            : isTiger
+              ? 'bg-[radial-gradient(circle,rgba(125,211,252,0.92)_0%,rgba(37,99,235,0.72)_48%,transparent_72%)]'
+              : 'bg-[radial-gradient(circle,rgba(254,240,138,0.92)_0%,rgba(217,119,6,0.72)_48%,transparent_72%)]'
+        }`}
+      >
+        <div
+          className={`absolute inset-2 rounded-full border-2 animate-ping opacity-35 ${
+            isDragon ? 'border-[#FDBA74]' : isTiger ? 'border-[#7DD3FC]' : 'border-[#FEF08A]'
+          }`}
+        />
+        <svg viewBox="0 0 140 140" className="w-32 h-32 sm:w-36 sm:h-36 drop-shadow-[0_0_22px_rgba(255,255,255,0.55)]">
+          <defs>
+            <radialGradient id="dt-beast-core" cx="50%" cy="45%" r="55%">
+              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.98" />
+              <stop
+                offset="55%"
+                stopColor={isDragon ? '#FB923C' : isTiger ? '#38BDF8' : '#FACC15'}
+                stopOpacity="0.95"
+              />
+              <stop
+                offset="100%"
+                stopColor={isDragon ? '#991B1B' : isTiger ? '#1D4ED8' : '#92400E'}
+                stopOpacity="0.9"
+              />
+            </radialGradient>
+          </defs>
+          {isDragon ? (
+            <g>
+              <path
+                d="M25 96C16 66 24 38 45 25L33 10L56 18C66 11 79 11 91 19L108 10L99 31C116 47 117 75 103 95C91 112 75 119 60 118C44 117 31 109 25 96Z"
+                fill="url(#dt-beast-core)"
+                stroke="#FEF08A"
+                strokeWidth="2.5"
+              />
+              <path
+                d="M42 52L58 46L54 60L42 52ZM98 52L82 46L86 60L98 52Z"
+                fill="#FEF9C3"
+              />
+              <path
+                d="M48 80C56 71 84 71 92 80C86 96 76 105 70 105C64 105 54 96 48 80Z"
+                fill="#450A0A"
+                stroke="#FDBA74"
+                strokeWidth="2"
+              />
+              <path d="M55 81L59 90L63 81M77 81L81 90L85 81" stroke="#FFFBEB" strokeWidth="2.2" strokeLinecap="round" />
+            </g>
+          ) : isTiger ? (
+            <g>
+              <path
+                d="M32 39L24 14L49 27C62 20 78 20 91 27L116 14L108 39C120 55 120 82 106 100C94 115 79 121 70 121C61 121 46 115 34 100C20 82 20 55 32 39Z"
+                fill="url(#dt-beast-core)"
+                stroke="#E0F2FE"
+                strokeWidth="2.5"
+              />
+              <path
+                d="M45 55L59 50L56 62L45 55ZM95 55L81 50L84 62L95 55Z"
+                fill="#FFFFFF"
+              />
+              <path d="M62 34L70 46L78 34M35 66H48M92 66H105" stroke="#0C4A6E" strokeWidth="3" strokeLinecap="round" />
+              <path
+                d="M51 82C60 72 80 72 89 82C84 100 76 108 70 108C64 108 56 100 51 82Z"
+                fill="#082F49"
+                stroke="#BAE6FD"
+                strokeWidth="2"
+              />
+              <path d="M56 82L60 93L64 82M76 82L80 93L84 82" stroke="#FFFFFF" strokeWidth="2.3" strokeLinecap="round" />
+            </g>
+          ) : (
+            <g>
+              <circle cx="70" cy="70" r="46" fill="url(#dt-beast-core)" stroke="#FEF9C3" strokeWidth="3" />
+              <path
+                d="M70 34V100M40 52H100M40 52L30 76H50L40 52ZM100 52L90 76H110L100 52ZM50 102H90"
+                stroke="#451A03"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </g>
+          )}
+        </svg>
+      </div>
+      <div
+        className={`-mt-3 px-4 py-1 rounded-full border text-xs font-black tracking-wider uppercase shadow-lg ${
+          isDragon
+            ? 'bg-gradient-to-r from-[#DC2626] via-[#EA580C] to-[#991B1B] border-[#FDE047] text-white'
+            : isTiger
+              ? 'bg-gradient-to-r from-[#1D4ED8] via-[#0284C7] to-[#1E3A8A] border-[#7DD3FC] text-white'
+              : 'bg-gradient-to-r from-[#F59E0B] via-[#EAB308] to-[#B45309] border-[#FEF9C3] text-[#291303]'
+        }`}
+      >
+        {isDragon ? 'Dragon Wins!' : isTiger ? 'Tiger Wins!' : 'Tie · 45×!'}
+      </div>
+    </div>
+  );
+};
 
 export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
   coins,
   onBalanceChange,
   onExit,
+  userName,
+  userAvatar,
 }) => {
   const [autoState, setAutoState] = useState<AutoGamePublicState | null>(null);
   const [selectedChip, setSelectedChip] = useState<number>(50_000);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [serverOffsetMs, setServerOffsetMs] = useState<number>(0);
+  const [pingMs, setPingMs] = useState<number>(38);
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [soundOn, setSoundOn] = useState(true);
@@ -147,14 +372,22 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
     allBetsHistory: AutoGameHistoryRecord[];
   } | null>(null);
   const [cardsFlipped, setCardsFlipped] = useState(false);
-  const [resultStage, setResultStage] = useState<'none' | 'beast' | 'summary'>('none');
+  const [resultStage, setResultStage] = useState<'none' | 'drawing' | 'beast' | 'summary'>('none');
   const [dismissedRoundId, setDismissedRoundId] = useState<string | null>(null);
   const [betPulseChoice, setBetPulseChoice] = useState<'dragon' | 'tie' | 'tiger' | null>(null);
+  const [showSplash, setShowSplash] = useState(true);
 
+  const lastRoundBetsRef = useRef<Array<{ choice: 'dragon' | 'tie' | 'tiger'; amount: number }>>([]);
+  const currentRoundStakesRef = useRef<Record<'dragon' | 'tie' | 'tiger', number>>({
+    dragon: 0,
+    tie: 0,
+    tiger: 0,
+  });
   const lastSettledRoundRef = useRef<string | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const autoStateRef = useRef<AutoGamePublicState | null>(null);
   autoStateRef.current = autoState;
+
+  const audioCtxRef = useRef<AudioContext | null>(null);
 
   const playTone = (freq: number, dur = 0.08, type: OscillatorType = 'sine', gain = 0.06) => {
     if (!soundOn || typeof window === 'undefined') return;
@@ -182,11 +415,19 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
   };
 
   useEffect(() => {
+    const t = window.setTimeout(() => setShowSplash(false), 650);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  useEffect(() => {
     let active = true;
     const poll = async () => {
+      const t0 = performance.now();
       try {
         const res = await fetchAutoGameState('dragontiger');
         if (!active) return;
+        const rtt = Math.max(12, Math.min(250, Math.round(performance.now() - t0)));
+        setPingMs(rtt);
         setServerOffsetMs(res.state.serverNow - Date.now());
         setAutoState(res.state);
       } catch {
@@ -214,15 +455,38 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
     if (!current || !roundStatusKey) return;
 
     if (roundStatusKey === 'betting') {
+      const prevStakes = currentRoundStakesRef.current;
+      const saved: Array<{ choice: 'dragon' | 'tie' | 'tiger'; amount: number }> = [];
+      (['dragon', 'tie', 'tiger'] as const).forEach((c) => {
+        if (prevStakes[c] > 0) saved.push({ choice: c, amount: prevStakes[c] });
+      });
+      if (saved.length > 0 && current.myBets.length === 0) {
+        lastRoundBetsRef.current = saved;
+      }
+      currentRoundStakesRef.current = { dragon: 0, tie: 0, tiger: 0 };
       setCardsFlipped(false);
       setResultStage('none');
       return;
     }
 
     if (roundStatusKey === 'result') {
-      const flipTimer = window.setTimeout(() => setCardsFlipped(true), 120);
-      const beastTimer = window.setTimeout(() => setResultStage('beast'), 620);
-      const summaryTimer = window.setTimeout(() => setResultStage('summary'), 1850);
+      const myRoundMap = { dragon: 0, tie: 0, tiger: 0 };
+      for (const b of current.myBets) {
+        if (b.choice === 'dragon' || b.choice === 'tie' || b.choice === 'tiger') {
+          myRoundMap[b.choice] += b.amount;
+        }
+      }
+      currentRoundStakesRef.current = myRoundMap;
+
+      const resultDurationMs = Math.max(2800, current.resultEndsAt - current.bettingEndsAt);
+      const drawAt = 160;
+      const beastAt = Math.min(620, Math.round(resultDurationMs * 0.16));
+      const summaryAt = Math.max(1750, Math.round(resultDurationMs * 0.52));
+
+      setCardsFlipped(true);
+      const drawTimer = window.setTimeout(() => setResultStage('drawing'), drawAt);
+      const beastTimer = window.setTimeout(() => setResultStage('beast'), beastAt);
+      const summaryTimer = window.setTimeout(() => setResultStage('summary'), summaryAt);
 
       if (lastSettledRoundRef.current !== current.roundId) {
         lastSettledRoundRef.current = current.roundId;
@@ -262,7 +526,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
       }
 
       return () => {
-        window.clearTimeout(flipTimer);
+        window.clearTimeout(drawTimer);
         window.clearTimeout(beastTimer);
         window.clearTimeout(summaryTimer);
       };
@@ -270,7 +534,6 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
   }, [roundIdKey, roundStatusKey]);
 
   const chipOptions = autoState?.chipOptions?.length ? autoState.chipOptions : DEFAULT_CHIPS;
-
   useEffect(() => {
     if (chipOptions.length > 0 && !chipOptions.includes(selectedChip)) {
       setSelectedChip(chipOptions[0]);
@@ -300,7 +563,10 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
   }, [autoState]);
 
   const chipsByChoice = useMemo(() => {
-    const map: Record<'dragon' | 'tie' | 'tiger', Array<{ id: string; label: string; amount: number }>> = {
+    const map: Record<
+      'dragon' | 'tie' | 'tiger',
+      Array<{ id: string; amount: number; xPct: number; yPct: number }>
+    > = {
       dragon: [],
       tie: [],
       tiger: [],
@@ -308,12 +574,15 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
     if (!autoState) return map;
     for (const bet of autoState.recentBets) {
       const c = bet.choice as 'dragon' | 'tie' | 'tiger';
-      if (map[c] && map[c].length < 10) {
-        const clean = (bet.displayName || 'P').trim();
+      if (map[c] && map[c].length < 18) {
+        const seed = hashSeed(bet.id);
+        const xPct = 14 + (seed % 72);
+        const yPct = 18 + ((seed >>> 8) % 62);
         map[c].push({
           id: bet.id,
-          label: clean.slice(0, 2).toUpperCase() || 'P',
           amount: bet.amount,
+          xPct,
+          yPct,
         });
       }
     }
@@ -336,6 +605,40 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
     [autoState]
   );
 
+  const topFivePlayers = useMemo(() => {
+    const detailWinners = Array.isArray(autoState?.result?.detail?.topWinners)
+      ? (
+          autoState!.result!.detail.topWinners as Array<{
+            userId?: string;
+            displayName?: string;
+            avatarUrl?: string;
+            payout?: number;
+          }>
+        )
+      : [];
+    const seen = new Set<string>();
+    const list: Array<{ key: string; displayName: string; avatarUrl?: string }> = [];
+
+    for (const w of detailWinners) {
+      const name = (w.displayName || '').trim();
+      const key = w.userId || name;
+      if (!name || seen.has(key)) continue;
+      seen.add(key);
+      list.push({ key, displayName: name, avatarUrl: w.avatarUrl });
+      if (list.length >= 5) return list;
+    }
+
+    const sortedBets = [...(autoState?.recentBets ?? [])].sort((a, b) => b.amount - a.amount);
+    for (const b of sortedBets) {
+      const key = b.userId || b.displayName;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({ key, displayName: b.displayName, avatarUrl: b.avatarUrl });
+      if (list.length >= 5) break;
+    }
+    return list;
+  }, [autoState]);
+
   const handlePlaceBet = async (choice: 'dragon' | 'tie' | 'tiger', overrideAmount?: number) => {
     if (!autoState || autoState.status !== 'betting' || busy) return;
     const betAmt = overrideAmount ?? selectedChip;
@@ -344,11 +647,13 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
       window.setTimeout(() => setErrorMsg(null), 2400);
       return;
     }
+
     setBusy(true);
     setErrorMsg(null);
     setBetPulseChoice(choice);
-    window.setTimeout(() => setBetPulseChoice((prev) => (prev === choice ? null : prev)), 420);
+    window.setTimeout(() => setBetPulseChoice((prev) => (prev === choice ? null : prev)), 380);
     playTone(580, 0.06, 'sine', 0.07);
+
     try {
       const res = await placeAutoGameBetApi('dragontiger', {
         choice,
@@ -365,37 +670,44 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
     }
   };
 
-  const handleDoubleAllBets = async () => {
+  const handleRepeatOrDouble = async () => {
     if (!autoState || autoState.status !== 'betting' || busy) return;
-    const activeEntries = (['dragon', 'tie', 'tiger'] as const).filter(
-      (c) => (myBetByChoice[c] || 0) > 0
-    );
-    if (activeEntries.length === 0) {
-      setErrorMsg('Place a bet on Dragon, Tie, or Tiger first, then tap double bet!');
-      window.setTimeout(() => setErrorMsg(null), 2400);
+
+    const repeatEntries =
+      lastRoundBetsRef.current.length > 0 && myTotalStake === 0
+        ? lastRoundBetsRef.current
+        : (['dragon', 'tie', 'tiger'] as const)
+            .filter((c) => (myBetByChoice[c] || 0) > 0)
+            .map((c) => ({ choice: c, amount: myBetByChoice[c] }));
+
+    if (repeatEntries.length === 0) {
+      setErrorMsg('Select a chip and tap Dragon, Tie, or Tiger first!');
+      window.setTimeout(() => setErrorMsg(null), 2200);
       return;
     }
-    const needed = activeEntries.reduce((sum, c) => sum + (myBetByChoice[c] || 0), 0);
+
+    const needed = repeatEntries.reduce((sum, e) => sum + e.amount, 0);
     if (coins < needed) {
-      setErrorMsg(`Need ${formatCompactCoins(needed)} coins to double all bets.`);
+      setErrorMsg(`Need ${formatCompactCoins(needed)} coins to repeat bet.`);
       window.setTimeout(() => setErrorMsg(null), 2400);
       return;
     }
+
     setBusy(true);
     setErrorMsg(null);
     playTone(720, 0.09, 'triangle', 0.08);
     try {
-      for (const c of activeEntries) {
+      for (const entry of repeatEntries) {
         const res = await placeAutoGameBetApi('dragontiger', {
-          choice: c,
-          amount: myBetByChoice[c],
-          clientRequestId: `dt-2x-${c}-${Date.now()}`,
+          choice: entry.choice,
+          amount: entry.amount,
+          clientRequestId: `dt-rep-${entry.choice}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         });
         setAutoState(res.state);
         onBalanceChange(res.user.coins);
       }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Double bet failed');
+      setErrorMsg(err instanceof Error ? err.message : 'Repeat bet failed');
       window.setTimeout(() => setErrorMsg(null), 2400);
     } finally {
       setBusy(false);
@@ -413,559 +725,661 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
   };
 
   const detail = (autoState?.result?.detail ?? {}) as {
+    dragonCard?: { rank?: number; suit?: string; label?: string };
+    tigerCard?: { rank?: number; suit?: string; label?: string };
+    winner?: 'dragon' | 'tiger' | 'tie';
     winningChoice?: 'dragon' | 'tiger' | 'tie';
     dragonLabel?: string;
     dragonSuit?: string;
     tigerLabel?: string;
     tigerSuit?: string;
     topWinners?: Array<{
+      userId?: string;
       displayName: string;
       avatarUrl?: string;
-      choice: string;
+      choice?: string;
       payout: number;
-      isComputer?: boolean;
     }>;
   };
 
-  const winnerChoice = detail.winningChoice;
+  const summaryParsed = useMemo(
+    () => parseCardsFromSummary(autoState?.result?.summary),
+    [autoState?.result?.summary]
+  );
+
+  const dragonCard =
+    parseCardFromDetail(detail.dragonCard, detail.dragonLabel, detail.dragonSuit) ??
+    summaryParsed.dragon;
+  const tigerCard =
+    parseCardFromDetail(detail.tigerCard, detail.tigerLabel, detail.tigerSuit) ??
+    summaryParsed.tiger;
+
+  const winnerChoice = (detail.winner ??
+    detail.winningChoice ??
+    (autoState?.result?.winningChoices?.[0] as 'dragon' | 'tiger' | 'tie' | undefined)) as
+    | 'dragon'
+    | 'tiger'
+    | 'tie'
+    | undefined;
+
   const isResultPhase = autoState?.status === 'result' && Boolean(autoState.result);
-  const showResultOverlay =
-    isResultPhase && resultStage !== 'none' && dismissedRoundId !== autoState?.roundId;
+  const showDragonCardFace = Boolean((cardsFlipped || isResultPhase) && dragonCard);
+  const showTigerCardFace = Boolean((cardsFlipped || isResultPhase) && tigerCard);
+  const showSettlementModal =
+    isResultPhase && resultStage === 'summary' && dismissedRoundId !== autoState?.roundId;
 
-  const dragonMult = autoState?.choices?.find((c) => c.id === 'dragon')?.multiplierLabel || 'x2.0';
-  const tieMult = autoState?.choices?.find((c) => c.id === 'tie')?.multiplierLabel || 'x45.0';
-  const tigerMult = autoState?.choices?.find((c) => c.id === 'tiger')?.multiplierLabel || 'x2.0';
-
-  const podiumWinners = (detail.topWinners ?? []).slice(0, 3);
-  const showDragonCardFace = Boolean((cardsFlipped || isResultPhase) && detail.dragonLabel);
-  const showTigerCardFace = Boolean((cardsFlipped || isResultPhase) && detail.tigerLabel);
+  const dragonMult = autoState?.choices?.find((c) => c.id === 'dragon')?.multiplierLabel || 'X2';
+  const tieMult = autoState?.choices?.find((c) => c.id === 'tie')?.multiplierLabel || 'X45';
+  const tigerMult = autoState?.choices?.find((c) => c.id === 'tiger')?.multiplierLabel || 'X2';
+  const podiumWinners = (detail.topWinners ?? []).filter((w) => Number(w.payout) > 0).slice(0, 3);
+  const selfName = autoState?.myBets?.[0]?.displayName || userName || 'You';
+  const selfAvatar = autoState?.myBets?.[0]?.avatarUrl || userAvatar;
 
   return (
-    <div className="relative flex flex-col h-full w-full rounded-[20px] overflow-x-hidden overflow-y-auto no-scrollbar border border-[#F59E0B]/45 bg-[#12071D] text-white shadow-[0_18px_45px_rgba(0,0,0,0.75)] select-none">
+    <div className="relative flex flex-col h-full w-full rounded-[20px] overflow-hidden border border-[#F59E0B]/55 bg-[#190409] text-white shadow-[0_18px_45px_rgba(0,0,0,0.85)] select-none">
       <style>{`
-        @keyframes dt-pop-in {
-          0% { transform: scale(0.5); opacity: 0; }
-          65% { transform: scale(1.06); opacity: 1; }
+        @keyframes dt-card-zoom-flip {
+          0% { transform: scaleX(0.12) scale(0.92); opacity: 0.45; }
+          60% { transform: scaleX(1.03) scale(1.16); opacity: 1; }
+          100% { transform: scaleX(1) scale(1.12); opacity: 1; }
+        }
+        @keyframes dt-beast-roar {
+          0% { transform: scale(0.38); opacity: 0; }
+          65% { transform: scale(1.08); opacity: 1; }
           100% { transform: scale(1); opacity: 1; }
         }
-        @keyframes dt-card-reveal {
-          0% { transform: scaleX(0.08); opacity: 0.35; }
-          100% { transform: scaleX(1); opacity: 1; }
+        @keyframes dt-chip-drop {
+          0% { transform: translate(-50%, -68%) scale(1.25); opacity: 0.45; }
+          100% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
         }
-        @keyframes dt-chip-bounce {
-          0% { transform: translateY(10px) scale(0.7); opacity: 0.4; }
-          60% { transform: translateY(-3px) scale(1.08); opacity: 1; }
-          100% { transform: translateY(0) scale(1); opacity: 1; }
+        .dt-card-face-reveal {
+          animation: dt-card-zoom-flip 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
         }
-        .dt-beast-pop { animation: dt-pop-in 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-        .dt-card-reveal { animation: dt-card-reveal 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
-        .dt-chip-bounce { animation: dt-chip-bounce 0.35s ease-out; }
+        .dt-beast-roar {
+          animation: dt-beast-roar 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        .dt-chip-drop {
+          animation: dt-chip-drop 0.25s ease-out forwards;
+        }
       `}</style>
 
-      {/* Split Fire & Ice Arena Ambient Backdrop */}
+      {/* Split Fire (Dragon) & Ice (Tiger) Arena Background */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_28%,rgba(220,38,38,0.34),transparent_50%),radial-gradient(circle_at_82%_28%,rgba(37,99,235,0.34),transparent_50%),radial-gradient(circle_at_50%_75%,rgba(147,51,234,0.16),transparent_60%)]"
+        className="pointer-events-none absolute inset-0 bg-[linear-gradient(105deg,rgba(153,27,27,0.82)_0%,rgba(234,88,12,0.52)_34%,rgba(15,23,42,0.7)_50%,rgba(29,78,216,0.58)_68%,rgba(14,116,144,0.75)_100%)]"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_15%_26%,rgba(251,146,60,0.48),transparent_44%),radial-gradient(circle_at_85%_26%,rgba(56,189,248,0.48),transparent_44%),linear-gradient(180deg,rgba(0,0,0,0.28)_0%,rgba(20,4,10,0.78)_45%,rgba(24,4,8,0.96)_100%)]"
       />
 
-      {/* Top Ornate Title Banner (Clean single-line header like video) */}
-      <div className="relative z-10 shrink-0 px-2.5 pt-2 pb-1 space-y-1">
-        <div className="relative flex items-center justify-center min-h-[28px]">
-          <div className="px-3.5 py-0.5 rounded-full bg-gradient-to-r from-[#7F1D1D]/95 via-[#92400E]/95 to-[#1E3A8A]/95 border border-[#FDE047]/70 shadow-[0_0_16px_rgba(251,191,36,0.38)]">
-            <span className="font-display text-xs sm:text-sm font-black tracking-wide whitespace-nowrap bg-gradient-to-b from-[#FEF9C3] via-[#FACC15] to-[#D97706] bg-clip-text text-transparent">
-              Dragon and Tiger Slot
+      {/* Quick Fire vs Ice Loading Splash */}
+      {(showSplash || !autoState) && (
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center bg-[linear-gradient(115deg,#7F1D1D_0%,#EA580C_38%,#0F172A_52%,#1D4ED8_72%,#0369A1_100%)]">
+          <div className="flex items-center gap-6">
+            <div className="flex flex-col items-center">
+              <DragonWatermarkSvg className="w-24 h-24 text-[#FDBA74] drop-shadow-[0_0_24px_rgba(251,146,60,0.9)]" />
+              <span className="mt-1 font-display text-lg font-black tracking-widest text-[#FDE047]">
+                DRAGON
+              </span>
+            </div>
+            <span className="font-display text-3xl font-black italic text-white drop-shadow-[0_0_16px_rgba(253,224,71,0.85)]">
+              VS
             </span>
+            <div className="flex flex-col items-center">
+              <TigerWatermarkSvg className="w-24 h-24 text-[#7DD3FC] drop-shadow-[0_0_24px_rgba(56,189,248,0.9)]" />
+              <span className="mt-1 font-display text-lg font-black tracking-widest text-[#BAE6FD]">
+                TIGER
+              </span>
+            </div>
+          </div>
+          <div className="mt-6 w-48 h-2 rounded-full bg-black/55 border border-[#FDE047]/60 overflow-hidden">
+            <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-[#F97316] via-[#FDE047] to-[#38BDF8] animate-pulse" />
+          </div>
+          <span className="mt-2 text-xs font-bold tracking-wider text-[#FEF3C7]">Loading...</span>
+        </div>
+      )}
+
+      {/* Top Row: Controls + TOP5 Avatars */}
+      <div className="relative z-20 shrink-0 px-2.5 pt-2 pb-1">
+        <div className="flex items-start justify-between gap-1.5">
+          {/* Left Action Buttons */}
+          <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+            {onExit && (
+              <button
+                type="button"
+                onClick={onExit}
+                title="Back"
+                className="w-7 h-7 rounded-full bg-[#3B1010]/85 border border-[#F59E0B]/70 text-[#FDE047] flex items-center justify-center shadow hover:scale-105 transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowRankingModal(true)}
+              title="Players"
+              className="w-7 h-7 rounded-full bg-[#3B1010]/85 border border-[#F59E0B]/70 text-[#FDE047] flex items-center justify-center shadow hover:scale-105 transition"
+            >
+              <Users className="w-3.5 h-3.5" />
+            </button>
           </div>
 
-          <div className="absolute right-0 flex items-center gap-1">
+          {/* Center TOP5 */}
+          <div className="flex-1 min-w-0 flex flex-col items-center">
+            <span className="text-[10px] font-black tracking-widest text-[#FDE047] drop-shadow">
+              TOP5
+            </span>
+            <div className="mt-0.5 flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar max-w-full">
+              {topFivePlayers.map((p) => (
+                <div key={p.key} className="flex flex-col items-center w-9 shrink-0">
+                  <div className="p-[1.5px] rounded-full bg-gradient-to-b from-[#FEF08A] to-[#B45309]">
+                    <SafeCircleAvatar src={p.avatarUrl} name={p.displayName} className="w-6 h-6" />
+                  </div>
+                  <span className="mt-0.5 w-full text-center text-[8px] text-white/85 truncate leading-none">
+                    {p.displayName}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Right Action Buttons */}
+          <div className="flex items-center gap-1 shrink-0 pt-0.5">
             <button
               type="button"
               onClick={() => setSoundOn((v) => !v)}
-              title={soundOn ? 'Mute sound' : 'Unmute sound'}
-              className="p-1 rounded-full bg-black/45 border border-white/15 text-[#FDE68A] hover:bg-white/15"
+              title={soundOn ? 'Mute' : 'Unmute'}
+              className="w-7 h-7 rounded-full bg-[#3B1010]/85 border border-[#F59E0B]/70 text-[#FDE047] flex items-center justify-center shadow hover:scale-105 transition"
             >
               {soundOn ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
             </button>
             <button
               type="button"
+              onClick={() => void openHistoryModal()}
+              title="My History"
+              className="w-7 h-7 rounded-full bg-[#3B1010]/85 border border-[#F59E0B]/70 text-[#FDE047] flex items-center justify-center shadow hover:scale-105 transition"
+            >
+              <FileText className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
               onClick={() => setShowRulesModal(true)}
               title="Rules"
-              className="p-1 rounded-full bg-black/45 border border-white/15 text-[#FDE68A] hover:bg-white/15"
+              className="w-7 h-7 rounded-full bg-[#3B1010]/85 border border-[#F59E0B]/70 text-[#FDE047] flex items-center justify-center shadow hover:scale-105 transition"
             >
               <HelpCircle className="w-3.5 h-3.5" />
             </button>
-            {onExit && (
-              <button
-                type="button"
-                onClick={onExit}
-                title="Close"
-                className="p-1 rounded-full bg-black/45 border border-white/15 text-white hover:bg-rose-500/35"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
           </div>
-        </div>
-
-        <div className="flex items-center justify-between text-[10px] font-bold px-0.5">
-          <span className="text-[#E9D5FF]">
-            Current round:{' '}
-            <span className="text-[#FDE047] font-mono-num">
-              {(autoState?.roundNumber ?? 0).toLocaleString()}
-            </span>
-          </span>
-          <span className="inline-flex items-center gap-1 text-[#FDE047]">
-            <span>Win:</span>
-            <Coins className="w-3 h-3 text-[#FACC15]" />
-            <span className="font-mono-num">{formatCompactCoins(myTotalPayout)}</span>
-          </span>
         </div>
       </div>
 
-      {/* Main Card Duel Arena (Always Visible above the result overlay) */}
-      <div className="relative z-10 shrink-0 px-3 pt-0.5 pb-1.5">
+      {/* Main Card Arena (Cards ALWAYS Stay Clearly Visible Above Result Burst!) */}
+      <div className="relative z-20 shrink-0 px-3 pt-1 pb-1.5">
+        {/* Ping Badge on right */}
+        <div className="absolute right-2.5 top-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/50 border border-emerald-400/35 text-[9px] font-bold text-emerald-300">
+          <Wifi className="w-2.5 h-2.5" />
+          <span className="font-mono-num">{pingMs}ms</span>
+        </div>
+
         <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          {/* Dragon Card */}
-          <div className="flex flex-col items-center">
-            {showDragonCardFace ? (
+          {/* Dragon Card Slot */}
+          <div className="flex flex-col items-center justify-center min-h-[104px] sm:min-h-[118px]">
+            {showDragonCardFace && dragonCard ? (
               <div
-                className={`dt-card-reveal w-[64px] h-[86px] sm:w-[76px] sm:h-[100px] rounded-xl border-2 bg-gradient-to-b from-white to-[#F3F4F6] shadow-[0_8px_22px_rgba(0,0,0,0.55)] flex flex-col justify-between p-1.5 ${
+                className={`dt-card-face-reveal relative w-[64px] h-[90px] sm:w-[76px] sm:h-[106px] rounded-xl bg-white border-2 p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.7)] flex flex-col justify-between ${
                   isResultPhase && winnerChoice === 'dragon'
-                    ? 'border-[#FDE047] ring-2 ring-[#FDE047] shadow-[0_0_20px_rgba(253,224,71,0.7)]'
-                    : 'border-[#FCA5A5]'
+                    ? 'border-[#FDE047] ring-2 ring-[#FDE047] shadow-[0_0_24px_rgba(253,224,71,0.85)]'
+                    : 'border-white'
                 }`}
               >
                 <div
-                  className={`text-left text-lg sm:text-xl font-black leading-none ${
-                    SUIT_META[detail.dragonSuit || 'hearts']?.colorClass || 'text-[#DC2626]'
+                  className={`flex flex-col items-start leading-none ${
+                    dragonCard.isRed ? 'text-[#DC2626]' : 'text-[#0F172A]'
                   }`}
                 >
-                  {detail.dragonLabel}
+                  <span className="text-lg sm:text-xl font-black tracking-tight">
+                    {dragonCard.label}
+                  </span>
+                  <span className="text-xs sm:text-sm leading-none mt-0.5">{dragonCard.symbol}</span>
                 </div>
                 <div
-                  className={`text-center text-3xl sm:text-4xl leading-none ${
-                    SUIT_META[detail.dragonSuit || 'hearts']?.colorClass || 'text-[#DC2626]'
+                  className={`self-center text-4xl sm:text-5xl leading-none pb-1 ${
+                    dragonCard.isRed ? 'text-[#DC2626]' : 'text-[#0F172A]'
                   }`}
                 >
-                  {SUIT_META[detail.dragonSuit || 'hearts']?.symbol || '♥'}
-                </div>
-                <div className="text-right text-[8px] font-black text-rose-400 uppercase tracking-wider">
-                  dragon
+                  {dragonCard.symbol}
                 </div>
               </div>
             ) : (
-              <div className="w-[64px] h-[86px] sm:w-[76px] sm:h-[100px] rounded-xl border-2 border-[#FCA5A5]/85 bg-gradient-to-br from-[#B91C1C] via-[#7F1D1D] to-[#450A0A] shadow-[0_6px_18px_rgba(220,38,38,0.45)] flex items-center justify-center p-1">
-                <div className="w-full h-full rounded-lg border border-[#FDE047]/55 bg-[repeating-linear-gradient(45deg,rgba(254,202,202,0.08)_0px,rgba(254,202,202,0.08)_4px,transparent_4px,transparent_8px)] flex flex-col items-center justify-center">
-                  <span className="text-2xl leading-none drop-shadow">🐉</span>
-                  <span className="mt-1 text-[8px] font-black uppercase tracking-widest text-[#FDE047]">
-                    DRAGON
-                  </span>
+              <div className="w-[64px] h-[90px] sm:w-[76px] sm:h-[106px] rounded-xl border-2 border-[#FCA5A5] bg-gradient-to-br from-[#DC2626] via-[#991B1B] to-[#450A0A] p-1 shadow-[0_8px_22px_rgba(220,38,38,0.55)]">
+                <div className="w-full h-full rounded-lg border border-[#FDE047]/65 bg-[repeating-linear-gradient(45deg,rgba(254,226,226,0.14)_0px,rgba(254,226,226,0.14)_3px,transparent_3px,transparent_7px)] flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-full border border-[#FDE047]/70 bg-[#7F1D1D]/85 flex items-center justify-center">
+                    <span className="text-lg leading-none">🐉</span>
+                  </div>
                 </div>
               </div>
             )}
-            <span className="mt-0.5 text-[10px] font-bold tracking-wide text-[#FCA5A5] drop-shadow">
-              dragon
-            </span>
           </div>
 
-          {/* Center Countdown + VS */}
+          {/* Center Golden Alarm Clock Countdown */}
           <div className="flex flex-col items-center justify-center px-1">
-            <span className="text-[9px] font-semibold uppercase tracking-widest text-[#FDE68A]/85">
-              countdown
-            </span>
-            <div className="mt-0.5 text-2xl sm:text-3xl font-black leading-none bg-gradient-to-b from-[#FEF9C3] via-[#FACC15] to-[#EA580C] bg-clip-text text-transparent drop-shadow-[0_2px_10px_rgba(250,204,21,0.45)] font-mono-num">
-              {autoState?.status === 'betting' ? `${secondsLeft}s` : '0s'}
-            </div>
-            <div className="mt-1 px-2.5 py-0.5 rounded-full bg-gradient-to-b from-[#FDE047] to-[#B45309] text-[#1A0826] text-xs font-black italic tracking-wider shadow-[0_0_14px_rgba(250,204,21,0.5)]">
-              VS
-            </div>
-          </div>
-
-          {/* Tiger Card */}
-          <div className="flex flex-col items-center">
-            {showTigerCardFace ? (
-              <div
-                className={`dt-card-reveal w-[64px] h-[86px] sm:w-[76px] sm:h-[100px] rounded-xl border-2 bg-gradient-to-b from-white to-[#F3F4F6] shadow-[0_8px_22px_rgba(0,0,0,0.55)] flex flex-col justify-between p-1.5 ${
-                  isResultPhase && winnerChoice === 'tiger'
-                    ? 'border-[#FDE047] ring-2 ring-[#FDE047] shadow-[0_0_20px_rgba(253,224,71,0.7)]'
-                    : 'border-[#93C5FD]'
-                }`}
-              >
-                <div
-                  className={`text-left text-lg sm:text-xl font-black leading-none ${
-                    SUIT_META[detail.tigerSuit || 'spades']?.colorClass || 'text-[#111827]'
-                  }`}
-                >
-                  {detail.tigerLabel}
+            {autoState?.status === 'betting' ? (
+              <div className="relative flex flex-col items-center">
+                <div className="flex items-center justify-between w-12 -mb-2 px-0.5">
+                  <span className="w-3.5 h-2.5 rounded-t-full bg-gradient-to-b from-[#FEF08A] to-[#D97706] border border-[#FFFBEB]/60 -rotate-12" />
+                  <span className="w-3.5 h-2.5 rounded-t-full bg-gradient-to-b from-[#FEF08A] to-[#D97706] border border-[#FFFBEB]/60 rotate-12" />
                 </div>
-                <div
-                  className={`text-center text-3xl sm:text-4xl leading-none ${
-                    SUIT_META[detail.tigerSuit || 'spades']?.colorClass || 'text-[#111827]'
-                  }`}
-                >
-                  {SUIT_META[detail.tigerSuit || 'spades']?.symbol || '♠'}
-                </div>
-                <div className="text-right text-[8px] font-black text-blue-500 uppercase tracking-wider">
-                  tiger
+                <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-gradient-to-b from-[#FDE047] via-[#F97316] to-[#B45309] p-[3px] shadow-[0_0_20px_rgba(251,191,36,0.6)]">
+                  <div className="w-full h-full rounded-full bg-gradient-to-b from-[#FFFBEB] to-[#FEF3C7] border border-[#D97706]/50 flex items-center justify-center">
+                    <span className="text-xl sm:text-2xl font-black text-[#451A03] font-mono-num leading-none">
+                      {secondsLeft}
+                    </span>
+                  </div>
                 </div>
               </div>
             ) : (
-              <div className="w-[64px] h-[86px] sm:w-[76px] sm:h-[100px] rounded-xl border-2 border-[#93C5FD]/85 bg-gradient-to-br from-[#2563EB] via-[#1E3A8A] to-[#0F172A] shadow-[0_6px_18px_rgba(37,99,235,0.45)] flex items-center justify-center p-1">
-                <div className="w-full h-full rounded-lg border border-[#FDE047]/55 bg-[repeating-linear-gradient(45deg,rgba(147,197,253,0.08)_0px,rgba(147,197,253,0.08)_4px,transparent_4px,transparent_8px)] flex flex-col items-center justify-center">
-                  <span className="text-2xl leading-none drop-shadow">🐯</span>
-                  <span className="mt-1 text-[8px] font-black uppercase tracking-widest text-[#FDE047]">
-                    TIGER
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-black/40 border border-[#FDE047]/45 flex items-center justify-center">
+                <span className="text-xs font-black italic text-[#FDE047]">VS</span>
+              </div>
+            )}
+          </div>
+
+          {/* Tiger Card Slot */}
+          <div className="flex flex-col items-center justify-center min-h-[104px] sm:min-h-[118px]">
+            {showTigerCardFace && tigerCard ? (
+              <div
+                className={`dt-card-face-reveal relative w-[64px] h-[90px] sm:w-[76px] sm:h-[106px] rounded-xl bg-white border-2 p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.7)] flex flex-col justify-between ${
+                  isResultPhase && winnerChoice === 'tiger'
+                    ? 'border-[#7DD3FC] ring-2 ring-[#FDE047] shadow-[0_0_24px_rgba(56,189,248,0.85)]'
+                    : 'border-white'
+                }`}
+              >
+                <div
+                  className={`flex flex-col items-start leading-none ${
+                    tigerCard.isRed ? 'text-[#DC2626]' : 'text-[#0F172A]'
+                  }`}
+                >
+                  <span className="text-lg sm:text-xl font-black tracking-tight">
+                    {tigerCard.label}
                   </span>
+                  <span className="text-xs sm:text-sm leading-none mt-0.5">{tigerCard.symbol}</span>
+                </div>
+                <div
+                  className={`self-center text-4xl sm:text-5xl leading-none pb-1 ${
+                    tigerCard.isRed ? 'text-[#DC2626]' : 'text-[#0F172A]'
+                  }`}
+                >
+                  {tigerCard.symbol}
+                </div>
+              </div>
+            ) : (
+              <div className="w-[64px] h-[90px] sm:w-[76px] sm:h-[106px] rounded-xl border-2 border-[#93C5FD] bg-gradient-to-br from-[#2563EB] via-[#1E40AF] to-[#0F172A] p-1 shadow-[0_8px_22px_rgba(37,99,235,0.55)]">
+                <div className="w-full h-full rounded-lg border border-[#BAE6FD]/65 bg-[repeating-linear-gradient(45deg,rgba(191,219,254,0.14)_0px,rgba(191,219,254,0.14)_3px,transparent_3px,transparent_7px)] flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-full border border-[#BAE6FD]/70 bg-[#1E3A8A]/85 flex items-center justify-center">
+                    <span className="text-lg leading-none">🐯</span>
+                  </div>
                 </div>
               </div>
             )}
-            <span className="mt-0.5 text-[10px] font-bold tracking-wide text-[#93C5FD] drop-shadow">
-              tiger
-            </span>
           </div>
         </div>
 
-        {/* Last Orbs History Strip ("Last ... More >") */}
-        <div className="mt-1.5 flex items-center justify-between gap-1.5 px-2 py-1 rounded-full bg-black/45 border border-white/10">
-          <span className="px-2 py-0.5 rounded-full bg-[#DC2626] text-[9px] font-black text-white uppercase shrink-0">
-            Last
-          </span>
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar flex-1">
-            {(autoState?.recentRounds ?? []).slice(0, 10).map((r) => {
+        {/* Result Streak Strip ("Result: NEW ...") */}
+        <div className="mt-1.5 flex items-center gap-1.5 px-2 py-1 rounded-full bg-black/50 border border-white/10">
+          <span className="text-[10px] font-bold text-[#FEF3C7] shrink-0">Result:</span>
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar flex-1 py-0.5">
+            {(autoState?.recentRounds ?? []).slice(0, 11).map((r, idx) => {
               const win = r.winningChoices[0] || 'dragon';
               return (
-                <span
-                  key={r.roundId}
-                  title={`#${r.roundNumber}: ${r.summary}`}
-                  className={`w-5 h-5 rounded-full text-[9px] font-black inline-flex items-center justify-center shrink-0 border shadow-sm ${
-                    win === 'dragon'
-                      ? 'bg-gradient-to-b from-[#EF4444] to-[#991B1B] border-[#FCA5A5] text-white'
-                      : win === 'tiger'
-                        ? 'bg-gradient-to-b from-[#3B82F6] to-[#1E40AF] border-[#93C5FD] text-white'
-                        : 'bg-gradient-to-b from-[#FDE047] to-[#CA8A04] border-[#FEF08A] text-[#111827]'
-                  }`}
-                >
-                  {win === 'dragon' ? 'D' : win === 'tiger' ? 'T' : 'E'}
-                </span>
+                <div key={r.roundId} className="relative flex flex-col items-center shrink-0">
+                  <span
+                    title={`#${r.roundNumber}: ${r.summary}`}
+                    className={`w-5 h-5 rounded-full text-[10px] inline-flex items-center justify-center border shadow ${
+                      win === 'dragon'
+                        ? 'bg-gradient-to-b from-[#FDE047] via-[#EA580C] to-[#991B1B] border-[#FEF08A]'
+                        : win === 'tiger'
+                          ? 'bg-gradient-to-b from-[#38BDF8] via-[#2563EB] to-[#1E3A8A] border-[#BAE6FD]'
+                          : 'bg-gradient-to-b from-[#FEF08A] to-[#D97706] border-[#FFFBEB]'
+                    }`}
+                  >
+                    {win === 'dragon' ? '🐉' : win === 'tiger' ? '🐯' : '⚖️'}
+                  </span>
+                  {idx === 0 && (
+                    <span className="mt-[1px] px-1 rounded bg-[#B91C1C] text-[7px] font-black leading-tight text-[#FEF08A] tracking-tighter">
+                      NEW
+                    </span>
+                  )}
+                </div>
               );
             })}
           </div>
-          <button
-            type="button"
-            onClick={() => void openHistoryModal()}
-            className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#FDE047] hover:text-white shrink-0"
-          >
-            <span>More</span>
-            <ChevronRight className="w-3 h-3" />
-          </button>
         </div>
       </div>
 
-      {/* Lower Interactive Stage (Betting Pads + Chips + Result Overlay scoped BELOW cards!) */}
-      <div className="relative z-10 flex-1 min-h-0 flex flex-col">
-        {/* 3 Video-Style Betting Pads (Dragon x2.0 | Tie x45.0 | Tiger x2.0) */}
-        <div className="flex-1 min-h-0 px-2.5 pb-1.5 flex flex-col justify-between gap-1.5">
-          <div className="grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-[140px]">
-            {(
-              [
-                {
-                  id: 'dragon' as const,
-                  label: 'dragon',
-                  mult: dragonMult,
-                  cardClass:
-                    'from-[#881313]/95 via-[#630D0D]/95 to-[#3B0707]/95 border-[#F87171]/60',
-                  badgeClass: 'bg-[#B91C1C] border-[#FCA5A5]/60 text-[#FEE2E2]',
-                  watermarkColor: 'text-[#F87171]',
-                  chipBg: 'bg-[#DC2626] border-[#FCA5A5]',
-                  Watermark: DragonCrestSvg,
-                },
-                {
-                  id: 'tie' as const,
-                  label: 'tie',
-                  mult: tieMult,
-                  cardClass:
-                    'from-[#78350F]/95 via-[#582608]/95 to-[#361604]/95 border-[#FBBF24]/65',
-                  badgeClass: 'bg-[#B45309] border-[#FDE68A]/60 text-[#FEF3C7]',
-                  watermarkColor: 'text-[#FBBF24]',
-                  chipBg: 'bg-[#D97706] border-[#FEF08A]',
-                  Watermark: TieCrestSvg,
-                },
-                {
-                  id: 'tiger' as const,
-                  label: 'tiger',
-                  mult: tigerMult,
-                  cardClass:
-                    'from-[#1E3A8A]/95 via-[#172554]/95 to-[#0B132B]/95 border-[#60A5FA]/60',
-                  badgeClass: 'bg-[#1D4ED8] border-[#93C5FD]/60 text-[#DBEAFE]',
-                  watermarkColor: 'text-[#60A5FA]',
-                  chipBg: 'bg-[#2563EB] border-[#93C5FD]',
-                  Watermark: TigerCrestSvg,
-                },
-              ] as const
-            ).map((pad) => {
-              const isWin = isResultPhase && winnerChoice === pad.id;
-              const tokens = chipsByChoice[pad.id];
-              const potVal = potByChoice[pad.id] || 0;
-              const myVal = myBetByChoice[pad.id] || 0;
-              const WatermarkIcon = pad.Watermark;
+      {/* Lower Betting Stage & Prize Draw / Beast Overlay (Scoped BELOW Enlarged Cards!) */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col justify-between px-2.5 pb-1.5">
+        {/* 3 Textured Betting Pads */}
+        <div className="relative grid grid-cols-3 gap-1.5 sm:gap-2 flex-1 min-h-[146px]">
+          {(
+            [
+              {
+                id: 'dragon' as const,
+                label: 'Dragon',
+                mult: dragonMult,
+                padBg: 'from-[#881313]/95 via-[#630D0D]/95 to-[#3B0707]/95 border-[#FCA5A5]/65',
+                pillBg: 'bg-gradient-to-b from-[#B91C1C] to-[#7F1D1D] border-[#FDE047]/65 text-white',
+                watermarkColor: 'text-[#F87171]',
+                multBar: 'from-[#991B1B] via-[#B45309] to-[#991B1B] border-[#FDE047]/70 text-[#FEF08A]',
+                Watermark: DragonWatermarkSvg,
+              },
+              {
+                id: 'tie' as const,
+                label: 'Tie',
+                mult: tieMult,
+                padBg: 'from-[#78350F]/95 via-[#582608]/95 to-[#361604]/95 border-[#FDE047]/70',
+                pillBg: 'bg-gradient-to-b from-[#D97706] to-[#92400E] border-[#FEF08A]/75 text-white',
+                watermarkColor: 'text-[#FBBF24]',
+                multBar: 'from-[#92400E] via-[#D97706] to-[#92400E] border-[#FEF08A]/75 text-[#FEF08A]',
+                Watermark: TieWatermarkSvg,
+              },
+              {
+                id: 'tiger' as const,
+                label: 'Tiger',
+                mult: tigerMult,
+                padBg: 'from-[#1E3A8A]/95 via-[#172554]/95 to-[#0B132B]/95 border-[#93C5FD]/65',
+                pillBg: 'bg-gradient-to-b from-[#2563EB] to-[#1E3A8A] border-[#BAE6FD]/65 text-white',
+                watermarkColor: 'text-[#60A5FA]',
+                multBar: 'from-[#1E3A8A] via-[#1D4ED8] to-[#1E3A8A] border-[#93C5FD]/70 text-[#FEF08A]',
+                Watermark: TigerWatermarkSvg,
+              },
+            ] as const
+          ).map((pad) => {
+            const isWin = isResultPhase && winnerChoice === pad.id;
+            const padChips = chipsByChoice[pad.id];
+            const myStake = myBetByChoice[pad.id] || 0;
+            const pot = potByChoice[pad.id] || 0;
+            const isPulsing = betPulseChoice === pad.id;
 
-              return (
+            return (
+              <div key={pad.id} className="flex flex-col min-h-0">
                 <button
-                  key={pad.id}
                   type="button"
                   disabled={autoState?.status !== 'betting' || busy}
                   onClick={() => void handlePlaceBet(pad.id)}
-                  className={`relative overflow-hidden rounded-2xl border-2 bg-gradient-to-b ${pad.cardClass} p-1.5 sm:p-2 flex flex-col items-center justify-between transition-all active:scale-[0.97] min-w-0 ${
+                  className={`relative flex-1 min-h-0 rounded-xl border-2 bg-gradient-to-b ${pad.padBg} p-1.5 flex flex-col items-center justify-between overflow-hidden transition-transform active:scale-[0.98] ${
                     isWin
-                      ? 'border-[#FDE047] ring-2 ring-[#FDE047] shadow-[0_0_22px_rgba(253,224,71,0.55)]'
-                      : 'hover:brightness-110'
-                  } ${betPulseChoice === pad.id ? 'scale-[1.02] brightness-125' : ''}`}
+                      ? 'ring-2 ring-[#FDE047] shadow-[0_0_24px_rgba(253,224,71,0.85)]'
+                      : isPulsing
+                        ? 'scale-[1.03] ring-2 ring-[#FEF08A]'
+                        : ''
+                  }`}
                 >
-                  <WatermarkIcon
-                    className={`pointer-events-none absolute inset-0 m-auto w-24 h-24 sm:w-28 sm:h-28 ${pad.watermarkColor} opacity-25`}
+                  {/* Inner filigree frame */}
+                  <span className="pointer-events-none absolute inset-1 rounded-lg border border-[#FDE047]/30" />
+
+                  {/* Watermark Beast */}
+                  <pad.Watermark
+                    className={`pointer-events-none absolute inset-0 m-auto w-20 h-20 sm:w-24 sm:h-24 ${pad.watermarkColor}`}
                   />
 
+                  {/* Top Choice Pill */}
                   <span
-                    className={`relative z-10 px-2.5 py-[1px] rounded-full border text-[10px] font-black lowercase tracking-wide ${pad.badgeClass}`}
+                    className={`relative z-10 px-2.5 py-0.5 rounded-full border text-[10px] font-black shadow ${pad.pillBg}`}
                   >
                     {pad.label}
                   </span>
 
-                  <div className="relative z-10 flex flex-wrap items-center justify-center gap-1 my-1 min-h-[36px]">
-                    {tokens.slice(0, 8).map((tok) => (
-                      <span
-                        key={tok.id}
-                        className={`dt-chip-bounce w-5 h-5 sm:w-6 sm:h-6 rounded-full border ${pad.chipBg} text-[8px] font-black text-white inline-flex items-center justify-center shadow`}
-                      >
-                        {tok.label}
-                      </span>
-                    ))}
+                  {/* Casino Coin Chips Inside Pad */}
+                  <div className="relative z-10 flex-1 w-full">
+                    {padChips.map((chip) => {
+                      const st = getChipStyle(chip.amount);
+                      return (
+                        <div
+                          key={chip.id}
+                          style={{ left: `${chip.xPct}%`, top: `${chip.yPct}%` }}
+                          className={`dt-chip-drop absolute w-6 h-6 rounded-full border-2 ${st.ring} shadow-[0_2px_6px_rgba(0,0,0,0.65)] flex items-center justify-center`}
+                        >
+                          <div
+                            className={`w-[17px] h-[17px] rounded-full border border-dashed border-white/75 ${st.face} flex items-center justify-center`}
+                          >
+                            <span className={`text-[6px] font-black leading-none ${st.text}`}>
+                              {st.label}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
 
-                  <div className="relative z-10 w-full text-center space-y-0.5">
-                    <div className="text-sm sm:text-base font-black text-[#FDE047] drop-shadow">
-                      {pad.mult}
-                    </div>
-                    <div className="w-full rounded-lg bg-black/45 px-1.5 py-0.5 text-[9px] sm:text-[10px] leading-tight">
-                      <div className="flex justify-between text-white/85">
-                        <span>Pot:</span>
-                        <span className="font-bold text-white font-mono-num">
-                          {formatCompactCoins(potVal)}
-                        </span>
-                      </div>
-                      <div className="flex justify-between text-[#FDE68A]">
-                        <span>Me:</span>
-                        <span className="font-black font-mono-num">{formatCompactCoins(myVal)}</span>
-                      </div>
-                    </div>
+                  {/* Bottom Multiplier Bar */}
+                  <div
+                    className={`relative z-10 w-full py-0.5 rounded-md border bg-gradient-to-r ${pad.multBar} text-center text-xs font-black tracking-wide shadow`}
+                  >
+                    {pad.mult.toUpperCase()}
                   </div>
+                </button>
+
+                {/* Pot & Me below pad */}
+                <div className="mt-1 px-1 text-[10px] leading-tight text-center">
+                  <div className="text-[#FDE68A] font-bold font-mono-num truncate">
+                    Pot: {formatCompactCoins(pot)}
+                  </div>
+                  <div className="text-[#E9D5FF]/85 font-semibold font-mono-num truncate">
+                    Me: <span className={myStake > 0 ? 'text-[#4ADE80]' : ''}>{formatCompactCoins(myStake)}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Scoped Prize Draw & Roaring Beast Overlay (Covers ONLY Pads, NEVER Cards Above!) */}
+          {isResultPhase && resultStage !== 'none' && !showSettlementModal && (
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+              {resultStage === 'drawing' ? (
+                <div className="px-4 py-1.5 rounded-full bg-black/80 border border-[#FDE047]/65 text-[11px] font-black text-[#FEF08A] shadow-xl">
+                  Betting stopped, prize drawing in progress
+                </div>
+              ) : (
+                winnerChoice && (
+                  <div className="dt-beast-roar">
+                    <RoaringBeastBurst winner={winnerChoice} />
+                  </div>
+                )
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Round Tag + Error Toast */}
+        <div className="flex items-center justify-between px-0.5 pt-1 text-[10px]">
+          <span className="text-[#FDE68A]/90 font-bold font-mono-num">
+            Round:{autoState?.roundNumber ?? 0}
+          </span>
+          {errorMsg && (
+            <span className="px-2 py-0.5 rounded bg-rose-950/90 border border-rose-400/50 text-rose-200 font-bold">
+              {errorMsg}
+            </span>
+          )}
+        </div>
+
+        {/* Bottom Balance + Casino Chips + Repeat */}
+        <div className="mt-1 pt-1.5 border-t border-[#F59E0B]/30 flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1 px-2 py-1 rounded-full bg-black/55 border border-[#F59E0B]/45 shrink-0">
+            <Coins className="w-3.5 h-3.5 text-[#FACC15]" />
+            <span className="text-xs font-black text-[#FEF08A] font-mono-num">
+              {coins.toLocaleString()}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {chipOptions.map((chipVal) => {
+              const selected = selectedChip === chipVal;
+              const st = getChipStyle(chipVal);
+              return (
+                <button
+                  key={chipVal}
+                  type="button"
+                  onClick={() => {
+                    setSelectedChip(chipVal);
+                    playTone(640, 0.04, 'sine', 0.05);
+                  }}
+                  className={`relative w-9 h-9 rounded-full border-2 ${st.ring} flex items-center justify-center shrink-0 transition-transform ${
+                    selected
+                      ? 'scale-110 ring-2 ring-[#FEF08A] shadow-[0_0_14px_rgba(253,224,71,0.85)]'
+                      : 'opacity-85 hover:opacity-100'
+                  }`}
+                >
+                  <span
+                    className={`w-7 h-7 rounded-full border border-dashed border-white/80 ${st.face} flex items-center justify-center text-[9px] font-black ${st.text}`}
+                  >
+                    {st.label}
+                  </span>
                 </button>
               );
             })}
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => void openHistoryModal()}
-              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/15 border border-white/15 text-[10px] font-semibold text-[#E9D5FF]"
-            >
-              <History className="w-3 h-3 text-[#FDE047]" />
-              <span>My Bets</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowRankingModal(true)}
-              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#B45309]/60 hover:bg-[#D97706]/70 border border-[#FDE047]/60 text-[10px] font-bold text-[#FEF08A]"
-            >
-              <Trophy className="w-3 h-3 text-[#FDE047]" />
-              <span>Ranking</span>
-            </button>
-          </div>
-        </div>
-
-        {errorMsg && (
-          <div className="mx-2.5 mb-1 px-2.5 py-1 rounded-lg bg-rose-600/85 border border-rose-300 text-[10px] font-bold text-white text-center">
-            {errorMsg}
-          </div>
-        )}
-
-        {/* Bottom Balance + 5 Casino Chips + "double bet" */}
-        <div className="shrink-0 px-2.5 pb-2 pt-1.5 bg-gradient-to-t from-[#090312] via-[#130722]/95 to-transparent border-t border-[#F59E0B]/30 space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#E9D5FF]">
-              <span>My gold balance:</span>
-              <span className="inline-flex items-center gap-1 text-[#FDE047] font-black font-mono-num">
-                <Coins className="w-3.5 h-3.5 text-[#FACC15]" />
-                {coins.toLocaleString()}
-              </span>
-            </div>
-            {autoState?.unlimitedBets !== false && (
-              <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[9px] font-bold text-emerald-300">
-                No Limit
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5">
-            <div className="grid grid-cols-5 gap-1.5 flex-1">
-              {chipOptions.map((chip, idx) => {
-                const active = selectedChip === chip;
-                const palette = CHIP_PALETTES[idx % CHIP_PALETTES.length];
-                return (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => {
-                      setSelectedChip(chip);
-                      playTone(460 + idx * 55, 0.05, 'sine', 0.05);
-                    }}
-                    className={`relative aspect-square max-h-[42px] mx-auto w-full rounded-full bg-gradient-to-b ${palette.bg} border-2 ${
-                      active
-                        ? 'border-[#FEF08A] -translate-y-1 scale-105 shadow-[0_0_14px_rgba(253,224,71,0.75)]'
-                        : `${palette.rim} opacity-90 hover:opacity-100`
-                    } flex items-center justify-center transition-all`}
-                  >
-                    <span className="w-[82%] h-[82%] rounded-full border border-dashed border-white/75 flex items-center justify-center text-[9px] sm:text-[10px] font-black text-white drop-shadow">
-                      {formatCompactCoins(chip)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <button
-              type="button"
-              disabled={autoState?.status !== 'betting' || busy}
-              onClick={() => void handleDoubleAllBets()}
-              className="shrink-0 h-[40px] px-2.5 rounded-xl bg-gradient-to-b from-[#FDE047] via-[#F59E0B] to-[#B45309] border border-[#FEF08A] text-[#1A0826] text-[10px] font-black leading-tight text-center shadow-[0_4px_14px_rgba(245,158,11,0.45)] active:scale-95 disabled:opacity-50"
-            >
-              double
-              <br />
-              bet
-            </button>
-          </div>
-        </div>
-
-        {/* Result Showcase scoped ONLY to lower area so top cards stay 100% visible */}
-        {showResultOverlay && autoState?.result && (
-          <div
-            onClick={() => setDismissedRoundId(autoState.roundId)}
-            className="absolute inset-0 z-30 flex flex-col items-center justify-between rounded-t-2xl bg-black/75 backdrop-blur-[2px] p-3 cursor-pointer"
+          <button
+            type="button"
+            disabled={autoState?.status !== 'betting' || busy}
+            onClick={() => void handleRepeatOrDouble()}
+            className="px-3 py-1.5 rounded-full bg-gradient-to-b from-[#451A03] to-[#1C0A00] border-2 border-[#FDE047]/80 text-[11px] font-black text-[#FDE047] shadow disabled:opacity-45 shrink-0 active:scale-95 transition"
           >
-            {resultStage === 'beast' && (
-              <div className="my-auto flex flex-col items-center dt-beast-pop">
-                <div
-                  className={`w-28 h-28 rounded-full flex items-center justify-center ${
-                    winnerChoice === 'dragon'
-                      ? 'bg-red-950/60 shadow-[0_0_50px_rgba(239,68,68,0.85)]'
-                      : winnerChoice === 'tiger'
-                        ? 'bg-blue-950/60 shadow-[0_0_50px_rgba(59,130,246,0.85)]'
-                        : 'bg-amber-950/60 shadow-[0_0_50px_rgba(250,204,21,0.85)]'
-                  }`}
-                >
-                  {winnerChoice === 'dragon' ? (
-                    <DragonCrestSvg className="w-24 h-24 text-[#FCA5A5]" />
-                  ) : winnerChoice === 'tiger' ? (
-                    <TigerCrestSvg className="w-24 h-24 text-[#93C5FD]" />
-                  ) : (
-                    <TieCrestSvg className="w-24 h-24 text-[#FEF08A]" />
-                  )}
-                </div>
-                <div className="mt-2 px-5 py-1 rounded-full bg-gradient-to-r from-[#F59E0B] via-[#FEF08A] to-[#D97706] text-[#1A0826] text-xs font-black uppercase tracking-widest shadow-xl">
-                  {winnerChoice === 'dragon'
-                    ? 'Dragon Wins!'
-                    : winnerChoice === 'tiger'
-                      ? 'Tiger Wins!'
-                      : 'Tie 45× Wins!'}
-                </div>
-              </div>
-            )}
+            {myTotalStake > 0 && lastRoundBetsRef.current.length === 0 ? 'Double' : 'Repeat'}
+          </button>
+        </div>
 
-            {resultStage === 'summary' && (
-              <>
-                <div className="my-auto flex flex-col items-center text-center dt-beast-pop">
-                  {myTotalStake === 0 ? (
-                    <>
-                      <div className="text-5xl leading-none drop-shadow-[0_6px_18px_rgba(0,0,0,0.65)]">
-                        😢
-                      </div>
-                      <p className="mt-2 px-4 py-1 rounded-full bg-black/60 border border-white/15 text-xs font-bold text-white">
-                        I didn&apos;t guess this round.
-                      </p>
-                    </>
-                  ) : myTotalPayout > 0 ? (
-                    <div className="px-5 py-2.5 rounded-2xl bg-gradient-to-b from-[#10B981]/30 to-[#064E3B]/75 border-2 border-[#34D399] shadow-[0_0_26px_rgba(16,185,129,0.5)]">
-                      <div className="text-2xl leading-none">🏆</div>
-                      <div className="mt-1 text-sm font-black text-[#6EE7B7]">
-                        WON +{formatCompactCoins(myTotalPayout)} Coins!
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="px-5 py-2.5 rounded-2xl bg-gradient-to-b from-[#F43F5E]/25 to-[#4C0519]/75 border border-[#FB7185]/60">
-                      <div className="text-2xl leading-none">😔</div>
-                      <div className="mt-1 text-xs font-black text-[#FDA4AF]">
-                        Lost -{formatCompactCoins(myTotalStake)} Coins
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                {podiumWinners.length > 0 && (
-                  <div className="w-full max-w-sm grid grid-cols-3 items-end gap-2 pt-1">
-                    {[
-                      { idx: 1, label: 'top2', ring: 'border-slate-300', crown: 'text-slate-200', lift: '' },
-                      { idx: 0, label: 'top1', ring: 'border-[#FACC15]', crown: 'text-[#FDE047]', lift: '-translate-y-1.5' },
-                      { idx: 2, label: 'top3', ring: 'border-amber-600', crown: 'text-amber-400', lift: '' },
-                    ].map((slot) => {
-                      const w = podiumWinners[slot.idx];
-                      if (!w) return <div key={slot.label} />;
-                      return (
-                        <div key={slot.label} className={`flex flex-col items-center text-center ${slot.lift}`}>
-                          <Crown className={`w-3.5 h-3.5 ${slot.crown} mb-0.5`} />
-                          <div
-                            className={`w-9 h-9 rounded-full border-2 ${slot.ring} bg-[#1E0B36] overflow-hidden flex items-center justify-center text-[10px] font-black text-white shadow-lg`}
-                          >
-                            {w.avatarUrl ? (
-                              <img
-                                src={w.avatarUrl}
-                                alt={w.displayName}
-                                className="w-full h-full object-cover"
-                              />
-                            ) : (
-                              (w.displayName || 'W').slice(0, 2).toUpperCase()
-                            )}
-                          </div>
-                          <span className="mt-0.5 text-[9px] font-black text-[#FDE047] uppercase">
-                            {slot.label}
-                          </span>
-                          <span className="text-[9px] font-bold text-white truncate max-w-[85px]">
-                            {w.displayName}
-                          </span>
-                          <span className="inline-flex items-center gap-0.5 text-[9px] font-black text-[#FDE047] font-mono-num">
-                            <Coins className="w-2.5 h-2.5" />
-                            {Math.floor(w.payout).toLocaleString()}
-                          </span>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="mt-1 text-[9px] text-white/60">
-                  Tap to continue ({secondsLeft}s)
-                </div>
-              </>
-            )}
-          </div>
-        )}
+        <p className="mt-1 text-center text-[9px] text-[#FDE68A]/70 font-medium">
+          Steps: Select Amount → Click the Betting Area
+        </p>
       </div>
+
+      {/* Gold-Trimmed Crimson Settlement Modal (Like Video End!) */}
+      {showSettlementModal && winnerChoice && (
+        <div
+          onClick={() => setDismissedRoundId(autoState?.roundId ?? null)}
+          className="absolute inset-0 z-30 flex items-center justify-center bg-black/65 p-3"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative w-full max-w-[330px] rounded-xl border-2 border-[#FDE047] bg-gradient-to-b from-[#690B0B] via-[#4C0606] to-[#2B0303] shadow-[0_0_36px_rgba(250,204,21,0.4)] overflow-hidden text-white"
+          >
+            {/* Top Ribbon Banner */}
+            <div className="flex justify-center pt-2">
+              <div className="px-8 py-1 rounded-full bg-gradient-to-r from-[#991B1B] via-[#DC2626] to-[#991B1B] border border-[#FDE047] shadow">
+                <span className="text-sm font-black tracking-wide text-white">Settlement</span>
+              </div>
+            </div>
+
+            <div className="text-center text-[11px] font-bold text-[#FEF08A] mt-1 font-mono-num">
+              Round:{autoState?.roundNumber ?? 0}
+            </div>
+
+            {/* Center Winning Beast */}
+            <div className="my-2 flex flex-col items-center justify-center">
+              <div className="scale-90">
+                <RoaringBeastBurst winner={winnerChoice} />
+              </div>
+              {dragonCard && tigerCard && (
+                <div className="mt-1 flex items-center gap-2 text-xs font-black">
+                  <span className="px-2 py-0.5 rounded bg-black/45 border border-[#FCA5A5]/50 text-[#FEE2E2]">
+                    🐉 {dragonCard.label}
+                    {dragonCard.symbol}
+                  </span>
+                  <span className="text-[#FDE047]">vs</span>
+                  <span className="px-2 py-0.5 rounded bg-black/45 border border-[#93C5FD]/50 text-[#DBEAFE]">
+                    🐯 {tigerCard.label}
+                    {tigerCard.symbol}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Top Victors Divider */}
+            <div className="flex items-center justify-center gap-2 px-4 mt-1">
+              <span className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[#FDE047]/65" />
+              <span className="text-[11px] font-bold text-[#FEF3C7]">
+                The top victors of this round
+              </span>
+              <span className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[#FDE047]/65" />
+            </div>
+
+            {/* Top Victors Row */}
+            <div className="px-3 py-3 flex items-end justify-center gap-4">
+              {podiumWinners.length === 0 ? (
+                <span className="text-[11px] text-[#FEF3C7]/70 py-2">
+                  No winning bets this round
+                </span>
+              ) : (
+                podiumWinners.map((w, idx) => (
+                  <div key={`${w.displayName}-${idx}`} className="flex flex-col items-center w-20">
+                    <div className="relative">
+                      <Crown
+                        className={`w-5 h-5 mx-auto -mb-1 drop-shadow ${
+                          idx === 0
+                            ? 'text-[#FDE047]'
+                            : idx === 1
+                              ? 'text-[#E2E8F0]'
+                              : 'text-[#FDBA74]'
+                        }`}
+                      />
+                      <div
+                        className={`p-[2px] rounded-full ${
+                          idx === 0
+                            ? 'bg-gradient-to-b from-[#FEF08A] to-[#D97706]'
+                            : idx === 1
+                              ? 'bg-gradient-to-b from-[#F8FAFC] to-[#64748B]'
+                              : 'bg-gradient-to-b from-[#FED7AA] to-[#9A3412]'
+                        }`}
+                      >
+                        <SafeCircleAvatar
+                          src={w.avatarUrl}
+                          name={w.displayName}
+                          className={idx === 0 ? 'w-11 h-11' : 'w-9 h-9'}
+                        />
+                      </div>
+                    </div>
+                    <span
+                      className={`mt-1 px-2 py-0.5 rounded-full text-[9px] font-black truncate max-w-full ${
+                        idx === 0
+                          ? 'bg-[#FACC15] text-[#451A03]'
+                          : 'bg-[#E2E8F0] text-[#0F172A]'
+                      }`}
+                    >
+                      {w.displayName}
+                    </span>
+                    <div className="mt-1 text-[10px] font-black text-[#FDE047] font-mono-num">
+                      Win {formatCompactCoins(w.payout)}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Footer: My Bet & My Win */}
+            <div className="px-3 py-2 bg-[#230303]/90 border-t border-[#FDE047]/40 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="p-[1.5px] rounded-full bg-[#FDE047]">
+                  <SafeCircleAvatar src={selfAvatar} name={selfName} className="w-8 h-8" />
+                </div>
+                <span className="text-xs font-bold text-white truncate">{selfName}</span>
+              </div>
+              <div className="flex flex-col items-end text-[11px] font-black font-mono-num shrink-0">
+                <span className="text-[#FDE68A]">Bet {formatCompactCoins(myTotalStake)}</span>
+                <span className={myTotalPayout > 0 ? 'text-[#4ADE80]' : 'text-white/80'}>
+                  Win {formatCompactCoins(myTotalPayout)}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Rules Modal */}
       {showRulesModal && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-[#F59E0B]/60 bg-[#1A0B2E] p-4 space-y-2.5 text-xs text-[#E9D5FF]">
+          <div className="w-full max-w-sm rounded-2xl border border-[#F59E0B]/60 bg-[#250709] p-4 space-y-2.5 text-xs text-[#FEF3C7]">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-black text-[#FDE047]">Dragon &amp; Tiger Rules</h4>
               <button
@@ -976,9 +1390,9 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <p>• Pick a chip below and tap Dragon ({dragonMult}), Tie ({tieMult}), or Tiger ({tigerMult}).</p>
-            <p>• Use double bet to double all your active bets in one tap.</p>
-            <p>• Higher card wins (A lowest → K highest); equal cards pay Tie ({tieMult}).</p>
+            <p>• Select a chip below and tap Dragon ({dragonMult}), Tie ({tieMult}), or Tiger ({tigerMult}).</p>
+            <p>• One card is dealt to Dragon and one to Tiger; higher card wins (A lowest → K highest).</p>
+            <p>• Equal card ranks pay Tie ({tieMult}). Tap Repeat to place your previous round bets again.</p>
           </div>
         </div>
       )}
@@ -986,7 +1400,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
       {/* History Modal */}
       {showHistoryModal && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4">
-          <div className="w-full max-w-md max-h-[80vh] overflow-y-auto rounded-2xl border border-[#F59E0B]/60 bg-[#1A0B2E] p-4 space-y-3 text-xs">
+          <div className="w-full max-w-md max-h-[80vh] overflow-y-auto rounded-2xl border border-[#F59E0B]/60 bg-[#250709] p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-black text-[#FDE047]">My Dragon &amp; Tiger History</h4>
               <button
@@ -998,7 +1412,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
               </button>
             </div>
             {!historyData || historyData.myHistory.length === 0 ? (
-              <p className="text-[#E9D5FF]/70 py-4 text-center">No settled bets yet.</p>
+              <p className="text-[#FEF3C7]/70 py-4 text-center">No settled bets yet.</p>
             ) : (
               <div className="space-y-1.5">
                 {historyData.myHistory.slice(0, 15).map((item) => (
@@ -1010,7 +1424,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
                       <span className="font-bold text-white uppercase">
                         #{item.roundNumber} · {item.choice}
                       </span>
-                      <p className="text-[10px] text-[#E9D5FF]/70">
+                      <p className="text-[10px] text-[#FEF3C7]/70">
                         Bet {formatCompactCoins(item.amount)}
                       </p>
                     </div>
@@ -1034,9 +1448,9 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
       {/* Ranking Modal */}
       {showRankingModal && (
         <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-4">
-          <div className="w-full max-w-sm max-h-[80vh] overflow-y-auto rounded-2xl border border-[#F59E0B]/60 bg-[#1A0B2E] p-4 space-y-3 text-xs">
+          <div className="w-full max-w-sm max-h-[80vh] overflow-y-auto rounded-2xl border border-[#F59E0B]/60 bg-[#250709] p-4 space-y-3 text-xs">
             <div className="flex items-center justify-between">
-              <h4 className="text-sm font-black text-[#FDE047]">Live Round Ranking</h4>
+              <h4 className="text-sm font-black text-[#FDE047]">Live Round Players</h4>
               <button
                 type="button"
                 onClick={() => setShowRankingModal(false)}
@@ -1046,7 +1460,7 @@ export const DragonTigerGame: React.FC<DragonTigerGameProps> = ({
               </button>
             </div>
             {(autoState?.recentBets ?? []).length === 0 ? (
-              <p className="text-[#E9D5FF]/70 py-4 text-center">No bets in this round yet.</p>
+              <p className="text-[#FEF3C7]/70 py-4 text-center">No bets in this round yet.</p>
             ) : (
               <div className="space-y-1.5">
                 {autoState!.recentBets.slice(0, 12).map((b, i) => (
